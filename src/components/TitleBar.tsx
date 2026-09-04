@@ -22,6 +22,8 @@ interface TitleBarProps {
   deckBPlaying?: boolean;
   deckABpm?: number;
   deckBBpm?: number;
+  showMiniController?: boolean;
+  onToggleMiniController?: () => void;
 }
 
 export const TitleBar: React.FC<TitleBarProps> = ({
@@ -33,6 +35,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   deckBPlaying = false,
   deckABpm = 126,
   deckBBpm = 126,
+  showMiniController = true,
+  onToggleMiniController,
 }) => {
   const [driver, setDriver] = useState<'WASAPI' | 'ASIO' | 'CoreAudio'>('WASAPI');
   const [currentTimeStr, setCurrentTimeStr] = useState('00:11:40');
@@ -208,6 +212,28 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             title={`Master Volume: ${Math.round(masterVolume * 100)}%`}
           />
         </div>
+
+        {/* Automix Mini HUD Toggle */}
+        {onToggleMiniController && (
+          <button
+            id="btn-toggle-mini-hud"
+            type="button"
+            onClick={onToggleMiniController}
+            className={`px-2 py-0.5 rounded text-[10px] font-bold flex items-center gap-1 transition-all ${
+              showMiniController
+                ? 'bg-rose-950/80 text-rose-300 border border-rose-600/60 shadow-[0_0_8px_rgba(244,63,94,0.3)]'
+                : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+            }`}
+            title="Toggle Floating Automix Mini Controller HUD"
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                showMiniController ? 'bg-rose-400 animate-ping' : 'bg-slate-500'
+              }`}
+            />
+            <span>HUD</span>
+          </button>
+        )}
 
         {/* Settings gear & Window buttons */}
         <div className="flex items-center gap-1 border-l border-slate-800 pl-2">

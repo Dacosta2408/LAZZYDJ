@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { DeckState, Track, Playlist, AutoMixConfig, AudioEngineStats } from './types';
 import { audioEngine } from './audio/audioEngine';
 import { getInitialDemoTracks } from './audio/synthesizer';
@@ -7,6 +7,7 @@ import { WaveformDisplay } from './components/WaveformDisplay';
 import { Deck } from './components/Deck';
 import { MixerSection } from './components/MixerSection';
 import { LibraryManager } from './components/LibraryManager';
+import { MiniController, MiniTransitionMode, MiniAutomixState } from './components/MiniController';
 
 export default function App() {
   const [isEngineReady, setIsEngineReady] = useState(false);
@@ -406,9 +407,12 @@ export default function App() {
   }, [deckA.tempoPitch, deckB.tempoPitch, handlePitchChange]);
 
   const handleKeyLockToggle = useCallback((deckId: 'A' | 'B') => {
-    if (deckId === 'A') setDeckA((d) => ({ ...d, keyLock: !d.keyLock }));
-    else setDeckB((d) => ({ ...d, keyLock: !d.keyLock }));
-  }, []);
+    const isA = deckId === 'A';
+    const newLock = !(isA ? deckA.keyLock : deckB.keyLock);
+    audioEngine.setKeyLock(deckId, newLock);
+    if (isA) setDeckA((d) => ({ ...d, keyLock: newLock }));
+    else setDeckB((d) => ({ ...d, keyLock: newLock }));
+  }, [deckA.keyLock, deckB.keyLock]);
 
   const handleSetHotCue = useCallback((deckId: 'A' | 'B', index: number) => {
     const isA = deckId === 'A';
@@ -736,6 +740,77 @@ export default function App() {
     reader.readAsText(file);
   }, []);
 
+  // MiniController Floating HUD state
+  const [showMiniController, setShowMiniController] = useState(true);
+
+  // Map Automix transition style to MiniTransitionMode
+  const miniTransitionMode: MiniTransitionMode = useMemo(() => {
+    switch (automix.transitionStyle) {
+      case 'eq_morph':
+        return 'Cut';
+      case 'stem_swap':
+        return 'Mashup';
+      case 'filter_sweep':
+        return 'Echo';
+      case 'smooth_blend':
+      default:
+        return 'Smooth';
+    }
+  }, [automix.transitionStyle]);
+
+  // Derive active and next track for MiniController
+  const miniAutomixState: MiniAutomixState = useMemo(() => {
+    const isPlayingA = deckA.isPlaying;
+    const isPlayingB = deckB.isPlaying;
+    const activeDeck = isPlayingB && !isPlayingA ? deckB : deckA;
+    const targetDeck = activeDeck.deckId === 'A' ? deckB : deckA;
+
+    const currentTrack = activeDeck.track;
+    const nextTrack = targetDeck.track || tracks.find((t) => t.id !== currentTrack?.id) || null;
+
+    return {
+      isActive: automix.activeTransition || isPlayingA || isPlayingB,
+      isPaused: !automix.activeTransition && !isPlayingA && !isPlayingB,
+      currentTrack,
+      nextTrack,
+      bpm: {
+        outgoing: Math.round(activeDeck.bpm),
+        incoming: Math.round(targetDeck.bpm || activeDeck.bpm),
+      },
+      transitionMode: miniTransitionMode,
+      transitionProgress: automix.transitionProgress,
+    };
+  }, [deckA, deckB, tracks, automix.activeTransition, automix.transitionProgress, miniTransitionMode]);
+
+  const handleMiniPause = useCallback(() => {
+    if (automix.activeTransition) {
+      handleCancelAutomix();
+    } else {
+      if (deckA.isPlaying) handlePlayPause('A');
+      if (deckB.isPlaying) handlePlayPause('B');
+    }
+  }, [automix.activeTransition, deckA.isPlaying, deckB.isPlaying, handleCancelAutomix, handlePlayPause]);
+
+  const handleMiniResume = useCallback(() => {
+    handleTriggerAutomix();
+  }, [handleTriggerAutomix]);
+
+  const handleMiniSkip = useCallback(() => {
+    handleTriggerAutomix();
+  }, [handleTriggerAutomix]);
+
+  const handleMiniTransitionModeChange = useCallback((mode: MiniTransitionMode) => {
+    let style: AutoMixConfig['transitionStyle'] = 'smooth_blend';
+    if (mode === 'Cut') style = 'eq_morph';
+    else if (mode === 'Mashup') style = 'stem_swap';
+    else if (mode === 'Echo') style = 'filter_sweep';
+
+    setAutomix((prev) => ({
+      ...prev,
+      transitionStyle: style,
+    }));
+  }, []);
+
   return (
     <div className="h-screen w-screen bg-[#07090e] text-slate-100 flex flex-col overflow-hidden select-none">
       {/* 1. Title Bar (Audio Engine Monitor, Latency Gauge, Headroom Limiter, Window Controls) */}
@@ -744,6 +819,8 @@ export default function App() {
         sampleRate={latencyStats.sampleRate}
         masterVolume={masterVolume}
         onMasterVolumeChange={setMasterVolume}
+        showMiniController={showMiniController}
+        onToggleMiniController={() => setShowMiniController((prev) => !prev)}
       />
 
       {/* 2. Master Waveforms (Stacked Real-Time Dual Running Waveform Canvas, Phase Lock Gauge, Collapsible) */}
@@ -870,6 +947,19 @@ export default function App() {
           onUpdateTrack={handleUpdateTrack}
         />
       </div>
+
+      {/* 5. Floating Draggable Automix Mini Controller HUD */}
+      {showMiniController && (
+        <MiniController
+          automixState={miniAutomixState}
+          onPause={handleMiniPause}
+          onResume={handleMiniResume}
+          onSkip={handleMiniSkip}
+          onTransitionModeChange={handleMiniTransitionModeChange}
+          initialCorner="bottom-right"
+          enableKeyboardShortcuts={true}
+        />
+      )}
     </div>
   );
 }

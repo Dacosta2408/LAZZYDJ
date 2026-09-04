@@ -15,6 +15,15 @@
 
 import { Track } from '../types';
 import { audioEngine } from './audioEngine';
+import {
+  scoreGenreCompatibility,
+  checkMashupSafety,
+  matchEnergyProfiles,
+  sortPlaylistByFlow,
+  suggestTransitionStyle,
+  type TransitionRecommendation,
+  type MashupSafetyCheck,
+} from '../utils/genreAnalysis';
 
 // ============================================================================
 // TYPE DEFINITIONS
@@ -75,6 +84,10 @@ export interface AutomixConfig {
   unloadBuffersAfterPlay: boolean;
   /** Pre-cue lead time in seconds before transition to have standby deck ready */
   preCueLeadTimeSeconds: number;
+  /** Automatically prefer genre-compatible tracks during next track selection */
+  genreMixing?: boolean;
+  /** Automatically match energy profiles during next track selection */
+  energyMatching?: boolean;
 }
 
 /**
@@ -143,6 +156,7 @@ export interface AutomixEventListenerMap {
   stateChange: (newState: AutomixState, prevState: AutomixState) => void;
   queueUpdate: (queue: Track[]) => void;
   error: (error: AutomixError) => void;
+  mashupWarning: (event: { outgoingTrack: Track; incomingTrack: Track; safety: MashupSafetyCheck }) => void;
 }
 
 // ============================================================================
@@ -157,6 +171,8 @@ export const DEFAULT_AUTOMIX_CONFIG: AutomixConfig = {
   syncTempo: true,
   preservePitch: true,
   harmonicMixing: true,
+  genreMixing: true,
+  energyMatching: true,
   maxBpmMismatch: 0.20, // 20% limit
   allowHalfDoubleTempo: true,
   minOutroDurationSeconds: 15,
@@ -203,6 +219,7 @@ export class AutomixEngine {
     stateChange: new Set(),
     queueUpdate: new Set(),
     error: new Set(),
+    mashupWarning: new Set(),
   };
 
   /**
@@ -571,8 +588,13 @@ export class AutomixEngine {
 
     let selectedIndex = 0;
 
-    // Harmonic Mixing selection if active track has Camelot key
-    if (this.config.harmonicMixing && currentTrack && currentTrack.camelotKey) {
+    // Multi-criteria selection: Genre compatibility, Harmonic Camelot key, and Energy flow
+    if (currentTrack && this.playlistQueue.length > 1) {
+      const bestIdx = this.findBestNextTrackIndex(currentTrack);
+      if (bestIdx !== -1) {
+        selectedIndex = bestIdx;
+      }
+    } else if (this.config.harmonicMixing && currentTrack && currentTrack.camelotKey) {
       const compatibleIdx = this.findHarmonicMatchIndex(currentTrack.camelotKey);
       if (compatibleIdx !== -1) {
         selectedIndex = compatibleIdx;
@@ -607,6 +629,23 @@ export class AutomixEngine {
         }
       }
 
+      // Check Genre Compatibility & Mashup Safety
+      if (currentTrack && currentTrack.genre && nextTrack.genre) {
+        const bpmRatio = currentTrack.bpm > 0 ? Math.abs(currentTrack.bpm - nextTrack.bpm) / currentTrack.bpm : 0;
+        const safety = checkMashupSafety(currentTrack.genre, nextTrack.genre, bpmRatio, {
+          energy1: currentTrack.energy,
+          energy2: nextTrack.energy,
+        });
+
+        if (safety.needsConfirmation) {
+          this.emit('mashupWarning', {
+            outgoingTrack: currentTrack,
+            incomingTrack: nextTrack,
+            safety,
+          });
+        }
+      }
+
       // Load into audio engine deck if available
       if (audioEngine && typeof audioEngine.loadTrack === 'function') {
         audioEngine.loadTrack(standbyDeckId, nextTrack);
@@ -624,6 +663,116 @@ export class AutomixEngine {
       this.setState('IDLE');
       return false;
     }
+  }
+
+  /**
+   * Helper: Multi-criteria track selector evaluating genre compatibility, harmonic key,
+   * energy matching, and tempo proximity from the playlist queue.
+   */
+  private findBestNextTrackIndex(currentTrack: Track): number {
+    let bestScore = -Infinity;
+    let bestIndex = 0;
+
+    for (let i = 0; i < this.playlistQueue.length; i++) {
+      const candidate = this.playlistQueue[i];
+      let candidateScore = 0;
+
+      // 1. Genre Compatibility (0 - 100, weight 40%)
+      if (this.config.genreMixing !== false && currentTrack.genre && candidate.genre) {
+        const gScore = scoreGenreCompatibility(currentTrack.genre, candidate.genre);
+        candidateScore += gScore * 0.4;
+      } else {
+        candidateScore += 50 * 0.4; // neutral fallback
+      }
+
+      // 2. Harmonic Key Match (0 - 100, weight 30%)
+      if (this.config.harmonicMixing && currentTrack.camelotKey && candidate.camelotKey) {
+        const isHarmonic = this.isHarmonicallyCompatible(currentTrack.camelotKey, candidate.camelotKey);
+        candidateScore += (isHarmonic ? 100 : 30) * 0.3;
+      }
+
+      // 3. Energy Profile Match (0 - 100, weight 20%)
+      if (this.config.energyMatching !== false) {
+        const e1 = currentTrack.energy ?? 0.7;
+        const e2 = candidate.energy ?? 0.7;
+        candidateScore += matchEnergyProfiles(e1, e2) * 0.2;
+      }
+
+      // 4. BPM Proximity (0 - 100, weight 10%)
+      if (this.config.syncTempo && currentTrack.bpm && candidate.bpm) {
+        const sync = this.calculateBpmSync(currentTrack.bpm, candidate.bpm);
+        candidateScore += (sync.isCompatible ? 100 : 10) * 0.1;
+      }
+
+      if (candidateScore > bestScore) {
+        bestScore = candidateScore;
+        bestIndex = i;
+      }
+    }
+
+    return bestIndex;
+  }
+
+  /**
+   * Checks if two Camelot keys are harmonically compatible
+   */
+  private isHarmonicallyCompatible(key1: string, key2: string): boolean {
+    if (key1 === key2) return true;
+    const num1 = parseInt(key1);
+    const letter1 = key1.slice(-1).toUpperCase();
+    const num2 = parseInt(key2);
+    const letter2 = key2.slice(-1).toUpperCase();
+
+    if (isNaN(num1) || isNaN(num2)) return false;
+
+    // Same number, relative major/minor
+    if (num1 === num2 && letter1 !== letter2) return true;
+
+    // Adjacent numbers, same mode
+    if (letter1 === letter2) {
+      const prev = num1 === 1 ? 12 : num1 - 1;
+      const next = num1 === 12 ? 1 : num1 + 1;
+      return num2 === prev || num2 === next;
+    }
+
+    return false;
+  }
+
+  /**
+   * Evaluates mashup safety between currently playing track and incoming track
+   */
+  public checkMashupSafetyWithCurrent(incomingTrack: Track): MashupSafetyCheck | null {
+    const activeDeck = this.activeDeckId === 'A' ? audioEngine?.deckA : audioEngine?.deckB;
+    const currentTrack = activeDeck?.track;
+    if (!currentTrack) return null;
+
+    const bpmRatio = currentTrack.bpm > 0 ? Math.abs(currentTrack.bpm - incomingTrack.bpm) / currentTrack.bpm : 0;
+    return checkMashupSafety(currentTrack.genre, incomingTrack.genre, bpmRatio, {
+      energy1: currentTrack.energy,
+      energy2: incomingTrack.energy,
+    });
+  }
+
+  /**
+   * Recommends transition style (smooth, cut, mashup, echo) based on genre analysis
+   */
+  public getRecommendedTransitionStyle(outgoingTrack: Track, incomingTrack: Track): TransitionRecommendation {
+    return suggestTransitionStyle(outgoingTrack.genre, incomingTrack.genre, {
+      energy1: outgoingTrack.energy,
+      energy2: incomingTrack.energy,
+      bpm1: outgoingTrack.bpm,
+      bpm2: incomingTrack.bpm,
+    });
+  }
+
+  /**
+   * Reorders the current playlist queue for optimal energy flow and genre harmony
+   */
+  public sortQueueByFlow(): Track[] {
+    const sorted = sortPlaylistByFlow(this.playlistQueue);
+    this.playlistQueue = sorted;
+    this.emit('queueUpdate', this.getQueue());
+    return this.getQueue();
   }
 
   /**
@@ -918,12 +1067,13 @@ export class AutomixEngine {
     // Stop outgoing deck
     audioEngine.stop(outgoingDeckId);
 
-    // Reset outgoing deck fader
+    // Reset outgoing deck fader and effects
     const outgoingFader = outgoingDeckId === 'A' ? audioEngine.deckA.faderGain : audioEngine.deckB.faderGain;
     outgoingFader.gain.value = 1.0;
 
-    // Reset EQ
+    // Reset EQ and Effects on finished deck
     audioEngine.setEq(outgoingDeckId, 0, 0, 0);
+    audioEngine.resetEffects(outgoingDeckId);
 
     // Swap deck roles: standby becomes active
     this.swapDecks();

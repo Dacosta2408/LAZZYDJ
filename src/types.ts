@@ -20,6 +20,7 @@ export interface Track {
   comment?: string;
   colorTag?: string; // Serato track color tag
   playCount?: number;
+  energy?: number; // 0 to 1 scale (calm -> intense)
 }
 
 export interface DeckState {

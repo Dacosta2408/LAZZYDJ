@@ -1,5 +1,18 @@
 import { Track, TransitionStyle } from '../types';
 import { detectBpm, detectKey, extractWaveformData } from './analyzer';
+import {
+  TimeStretchNode,
+  TimeStretchOptions,
+  TimeStretchQuality,
+  registerTimeStretchWorklet,
+} from './TimeStretchNode';
+import {
+  EffectChain,
+  EffectsManager,
+  effectsManager,
+  TransitionPresetName,
+  TransitionPresetOptions,
+} from './effects';
 
 interface StemNodes {
   drumsFilter: BiquadFilterNode;
@@ -17,6 +30,14 @@ interface DeckAudioNodes {
   pauseOffset: number;
   playbackRate: number;
   isPlaying: boolean;
+
+  // Time-Stretching & Key Lock
+  timeStretchNode: TimeStretchNode;
+  timeStretchRatio: number;
+  targetBpm: number | null;
+  timeStretchQuality: TimeStretchQuality;
+  keyLock: boolean;
+  pitchShiftSemitones: number;
 
   // Stems
   stems: StemNodes;
@@ -37,6 +58,9 @@ interface DeckAudioNodes {
   // Analyzer for VU & Waveform
   analyser: AnalyserNode;
   analyserData: Uint8Array;
+
+  // Modular Effects Processing Chain
+  effectChain: EffectChain;
 }
 
 class AudioEngine {
@@ -45,6 +69,9 @@ class AudioEngine {
   private limiter: DynamicsCompressorNode | null = null;
   private masterAnalyser: AnalyserNode | null = null;
   private masterAnalyserData: Uint8Array | null = null;
+
+  public masterEffectChain: EffectChain | null = null;
+  public effectsManager: EffectsManager = effectsManager;
 
   public deckA!: DeckAudioNodes;
   public deckB!: DeckAudioNodes;
@@ -56,15 +83,24 @@ class AudioEngine {
 
   private isInitialized = false;
 
-  public init() {
+  public init(customCtx?: AudioContext) {
     if (this.isInitialized && this.ctx) return;
 
-    const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    // Low-latency interactive mode
-    this.ctx = new AudioContextClass({
-      latencyHint: 'interactive',
-      sampleRate: 44100,
-    });
+    if (customCtx) {
+      this.ctx = customCtx;
+    } else if (typeof window !== 'undefined') {
+      const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (AudioContextClass) {
+        this.ctx = new AudioContextClass({
+          latencyHint: 'interactive',
+          sampleRate: 44100,
+        });
+      }
+    }
+
+    if (!this.ctx) {
+      return;
+    }
 
     // Master bus
     this.masterGain = this.ctx.createGain();
@@ -81,9 +117,20 @@ class AudioEngine {
     this.masterAnalyser.fftSize = 256;
     this.masterAnalyserData = new Uint8Array(this.masterAnalyser.frequencyBinCount);
 
-    this.masterGain.connect(this.limiter);
+    // Initialize Effects Manager with AudioContext
+    this.effectsManager.init(this.ctx);
+    this.masterEffectChain = this.effectsManager.masterChain!;
+
+    // Master bus routing: masterGain -> masterEffectChain -> limiter -> masterAnalyser -> destination
+    this.masterGain.connect(this.masterEffectChain.input);
+    this.masterEffectChain.output.connect(this.limiter);
     this.limiter.connect(this.masterAnalyser);
     this.masterAnalyser.connect(this.ctx.destination);
+
+    // Register TimeStretch AudioWorklet in the background
+    registerTimeStretchWorklet(this.ctx).catch((err) => {
+      console.warn('[AudioEngine] TimeStretch worklet registration skipped:', err);
+    });
 
     // Initialize Decks
     this.deckA = this.createDeckNodes('A');
@@ -186,6 +233,18 @@ class AudioEngine {
     analyser.fftSize = 256;
     const analyserData = new Uint8Array(analyser.frequencyBinCount);
 
+    // Time-stretching & Key Lock node
+    // Audio Graph: Source -> TimeStretchNode -> Stems Filters -> EQ -> Sweep Filters -> Deck Gain -> Fader Gain -> Analyser -> Master Gain
+    const timeStretchNode = new TimeStretchNode(ctx, 1.0, {
+      quality: 'balanced',
+      keyLock: true,
+    });
+
+    // TimeStretchNode outputs into each stem filter branch
+    timeStretchNode.connect(drumsFilter);
+    timeStretchNode.connect(bassFilter);
+    timeStretchNode.connect(vocalFilter);
+
     // Chain: Stems -> EQ Low -> EQ Mid -> EQ High -> LPF -> HPF -> DeckGain -> FaderGain -> Analyser -> MasterGain
     drumsGain.connect(eqLow);
     bassGain.connect(eqLow);
@@ -194,10 +253,13 @@ class AudioEngine {
     eqLow.connect(eqMid);
     eqMid.connect(eqHigh);
     eqHigh.connect(filterLpf);
+    const effectChain = deckId === 'A' ? this.effectsManager.deckAChain! : this.effectsManager.deckBChain!;
+
     filterLpf.connect(filterHpf);
     filterHpf.connect(deckGain);
     deckGain.connect(faderGain);
-    faderGain.connect(analyser);
+    faderGain.connect(effectChain.input);
+    effectChain.output.connect(analyser);
     analyser.connect(this.masterGain!);
 
     return {
@@ -207,6 +269,12 @@ class AudioEngine {
       pauseOffset: 0,
       playbackRate: 1.0,
       isPlaying: false,
+      timeStretchNode,
+      timeStretchRatio: 1.0,
+      targetBpm: null,
+      timeStretchQuality: 'balanced',
+      keyLock: true,
+      pitchShiftSemitones: 0,
       stems: {
         drumsFilter,
         drumsGain,
@@ -222,19 +290,91 @@ class AudioEngine {
       filterHpf,
       deckGain,
       faderGain,
+      effectChain,
       analyser,
       analyserData,
     };
   }
 
-  public loadTrack(deckId: 'A' | 'B', track: Track) {
+  /**
+   * Loads a track into a deck with optional targetBPM and quality settings.
+   * Supports multiple call signatures:
+   * - loadTrack('A', track, { targetBpm: 128, quality: 'high' })
+   * - loadTrack(file, { targetBpm: 128, quality: 'high' })
+   * - loadTrack(track, { targetBpm: 128, quality: 'high' })
+   */
+  public async loadTrack(
+    deckIdOrTrackOrFile: 'A' | 'B' | Track | File,
+    trackOrOptions?: Track | TimeStretchOptions,
+    maybeOptions?: TimeStretchOptions
+  ): Promise<Track> {
     this.init();
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
-    if (deck.isPlaying) {
-      this.stop(deckId);
+
+    let targetDeckId: 'A' | 'B' = 'A';
+    let loadedTrack: Track;
+    let options: TimeStretchOptions | undefined;
+
+    if (deckIdOrTrackOrFile === 'A' || deckIdOrTrackOrFile === 'B') {
+      targetDeckId = deckIdOrTrackOrFile;
+      loadedTrack = trackOrOptions as Track;
+      options = maybeOptions;
+    } else if (typeof (deckIdOrTrackOrFile as File).arrayBuffer === 'function' && (deckIdOrTrackOrFile as File).name) {
+      // Direct File upload
+      loadedTrack = await this.decodeLocalFile(deckIdOrTrackOrFile as File);
+      targetDeckId = !this.deckA.isPlaying ? 'A' : 'B';
+      options = trackOrOptions as TimeStretchOptions;
+    } else {
+      // Track object without deck specified
+      loadedTrack = deckIdOrTrackOrFile as Track;
+      targetDeckId = !this.deckA.isPlaying ? 'A' : 'B';
+      options = trackOrOptions as TimeStretchOptions;
     }
-    deck.track = track;
+
+    const deck = targetDeckId === 'A' ? this.deckA : this.deckB;
+    if (deck.isPlaying) {
+      this.stop(targetDeckId);
+    }
+
+    deck.track = loadedTrack;
     deck.pauseOffset = 0;
+
+    // Apply TimeStretch options
+    if (options) {
+      if (options.targetBpm && options.targetBpm > 0) {
+        deck.targetBpm = options.targetBpm;
+        const origBpm = loadedTrack.bpm > 0 ? loadedTrack.bpm : options.targetBpm;
+        deck.timeStretchRatio = options.targetBpm / origBpm;
+        deck.timeStretchNode.setTargetBpm(options.targetBpm, origBpm);
+      } else if (options.stretchRatio !== undefined) {
+        deck.timeStretchRatio = options.stretchRatio;
+        deck.timeStretchNode.setStretchRatio(options.stretchRatio);
+      } else {
+        deck.timeStretchRatio = 1.0;
+        deck.targetBpm = null;
+        deck.timeStretchNode.setStretchRatio(1.0);
+      }
+
+      if (options.quality) {
+        deck.timeStretchQuality = options.quality;
+        deck.timeStretchNode.setQuality(options.quality);
+      }
+
+      if (options.keyLock !== undefined) {
+        deck.keyLock = options.keyLock;
+        deck.timeStretchNode.setKeyLock(options.keyLock);
+      }
+
+      if (options.pitchShiftSemitones !== undefined) {
+        deck.pitchShiftSemitones = options.pitchShiftSemitones;
+        deck.timeStretchNode.setPitchShift(options.pitchShiftSemitones);
+      }
+    } else {
+      deck.timeStretchRatio = 1.0;
+      deck.targetBpm = null;
+      deck.timeStretchNode.setStretchRatio(1.0);
+    }
+
+    return loadedTrack;
   }
 
   public play(deckId: 'A' | 'B', offset?: number) {
@@ -260,19 +400,20 @@ class AudioEngine {
     const startPos = typeof offset === 'number' ? offset : deck.pauseOffset;
     const boundedPos = Math.max(0, Math.min(startPos, deck.track.duration));
 
+    const effectiveRate = deck.playbackRate * deck.timeStretchRatio;
+
     const source = ctx.createBufferSource();
     source.buffer = deck.track.audioBuffer;
-    source.playbackRate.value = deck.playbackRate;
+    source.playbackRate.value = effectiveRate;
     source.loop = true; // seamlessly loop tracks
 
-    // Connect source to each stem filter branch
-    source.connect(deck.stems.drumsFilter);
-    source.connect(deck.stems.bassFilter);
-    source.connect(deck.stems.vocalFilter);
+    // Connect source into TimeStretchNode:
+    // Audio Graph: source -> timeStretch -> stem filters -> 3-Band EQ -> sweep filters -> deckGain -> faderGain -> analyser -> masterGain
+    source.connect(deck.timeStretchNode);
 
     source.start(0, boundedPos);
     deck.source = source;
-    deck.startTime = ctx.currentTime - (boundedPos / deck.playbackRate);
+    deck.startTime = ctx.currentTime - (boundedPos / effectiveRate);
     deck.pauseOffset = boundedPos;
     deck.isPlaying = true;
   }
@@ -322,9 +463,20 @@ class AudioEngine {
     const current = this.getCurrentTime(deckId);
     deck.playbackRate = Math.max(0.2, Math.min(2.0, rate));
 
+    const effectiveRate = deck.playbackRate * deck.timeStretchRatio;
+
+    // Pitch-preserving time stretch / key lock:
+    // If keyLock is active, timeStretchNode compensates for playbackRate to keep the key intact.
+    // If keyLock is inactive (vinyl mode), timeStretchNode operates at ratio 1.0 (pitch shifts with speed).
+    if (deck.keyLock) {
+      deck.timeStretchNode.setStretchRatio(effectiveRate);
+    } else {
+      deck.timeStretchNode.setStretchRatio(1.0);
+    }
+
     if (deck.source && this.ctx) {
-      deck.source.playbackRate.setTargetAtTime(deck.playbackRate, this.ctx.currentTime, 0.015);
-      deck.startTime = this.ctx.currentTime - (current / deck.playbackRate);
+      deck.source.playbackRate.setTargetAtTime(effectiveRate, this.ctx.currentTime, 0.015);
+      deck.startTime = this.ctx.currentTime - (current / effectiveRate);
     }
   }
 
@@ -333,7 +485,8 @@ class AudioEngine {
     if (!deck.isPlaying || !this.ctx || !deck.track) {
       return deck.pauseOffset;
     }
-    const elapsed = (this.ctx.currentTime - deck.startTime) * deck.playbackRate;
+    const effectiveRate = deck.playbackRate * deck.timeStretchRatio;
+    const elapsed = (this.ctx.currentTime - deck.startTime) * effectiveRate;
     return elapsed % (deck.track.duration || 1);
   }
 
@@ -542,6 +695,142 @@ class AudioEngine {
 
   public getPreviewTrackId(): string | null {
     return this.previewTrackId;
+  }
+
+  // ==========================================================================
+  // Time-Stretching & Key Lock Controls
+  // ==========================================================================
+
+  /**
+   * Sets target BPM for a deck, automatically calculating stretch ratio to match native track BPM
+   */
+  public setTargetBpm(deckId: 'A' | 'B', targetBpm: number) {
+    const deck = deckId === 'A' ? this.deckA : this.deckB;
+    deck.targetBpm = targetBpm;
+    const origBpm = deck.track?.bpm && deck.track.bpm > 0 ? deck.track.bpm : targetBpm;
+    const ratio = origBpm > 0 ? targetBpm / origBpm : 1.0;
+    this.setTimeStretchRatio(deckId, ratio);
+  }
+
+  /**
+   * Directly sets the time-stretch ratio (targetBPM / originalBPM)
+   */
+  public setTimeStretchRatio(deckId: 'A' | 'B', ratio: number) {
+    const deck = deckId === 'A' ? this.deckA : this.deckB;
+    const current = this.getCurrentTime(deckId);
+    deck.timeStretchRatio = Math.max(0.25, Math.min(4.0, ratio));
+
+    const effectiveRate = deck.playbackRate * deck.timeStretchRatio;
+
+    if (deck.keyLock) {
+      deck.timeStretchNode.setStretchRatio(effectiveRate);
+    } else {
+      deck.timeStretchNode.setStretchRatio(1.0);
+    }
+
+    if (deck.source && this.ctx) {
+      deck.source.playbackRate.setTargetAtTime(effectiveRate, this.ctx.currentTime, 0.015);
+      deck.startTime = this.ctx.currentTime - (current / effectiveRate);
+    }
+  }
+
+  /**
+   * Sets processing quality for the deck ('fast' | 'balanced' | 'high')
+   */
+  public setTimeStretchQuality(deckId: 'A' | 'B', quality: TimeStretchQuality) {
+    const deck = deckId === 'A' ? this.deckA : this.deckB;
+    deck.timeStretchQuality = quality;
+    deck.timeStretchNode.setQuality(quality);
+  }
+
+  /**
+   * Toggles or sets musical Key Lock / Master Tempo on the deck
+   */
+  public setKeyLock(deckId: 'A' | 'B', enabled: boolean) {
+    const deck = deckId === 'A' ? this.deckA : this.deckB;
+    deck.keyLock = enabled;
+    deck.timeStretchNode.setKeyLock(enabled);
+
+    // Reapply effective stretch ratio based on keyLock state
+    const effectiveRate = deck.playbackRate * deck.timeStretchRatio;
+    if (enabled) {
+      deck.timeStretchNode.setStretchRatio(effectiveRate);
+    } else {
+      deck.timeStretchNode.setStretchRatio(1.0);
+    }
+  }
+
+  /**
+   * Shifts musical pitch in semitones (-24 to +24) independently of tempo
+   */
+  public setPitchShift(deckId: 'A' | 'B', semitones: number) {
+    const deck = deckId === 'A' ? this.deckA : this.deckB;
+    deck.pitchShiftSemitones = semitones;
+    deck.timeStretchNode.setPitchShift(semitones);
+  }
+
+  /**
+   * Returns current time-stretch and key lock state for the deck
+   */
+  public getTimeStretchInfo(deckId: 'A' | 'B') {
+    const deck = deckId === 'A' ? this.deckA : this.deckB;
+    return {
+      targetBpm: deck.targetBpm,
+      originalBpm: deck.track?.bpm || null,
+      stretchRatio: deck.timeStretchRatio,
+      quality: deck.timeStretchQuality,
+      keyLock: deck.keyLock,
+      pitchShiftSemitones: deck.pitchShiftSemitones,
+      effectivePlaybackRate: deck.playbackRate * deck.timeStretchRatio,
+      fineTuneRate: deck.playbackRate,
+    };
+  }
+
+  /**
+   * Retrieves the modular effect chain for Deck A, Deck B, or Master bus
+   */
+  public getEffectChain(target: 'A' | 'B' | 'master'): EffectChain {
+    this.init();
+    if (target === 'A') return this.deckA.effectChain;
+    if (target === 'B') return this.deckB.effectChain;
+    return this.masterEffectChain!;
+  }
+
+  /**
+   * Applies an automated transition effect preset (e.g. 'smoothFade', 'echoOut', 'reverbTail')
+   */
+  public applyTransitionPreset(
+    preset: TransitionPresetName,
+    target: 'A' | 'B' | 'master',
+    duration?: number,
+    options?: TransitionPresetOptions
+  ): void {
+    this.init();
+    this.effectsManager.applyPreset(preset, target, duration, options);
+  }
+
+  /**
+   * Resets effects to clean pass-through
+   */
+  public resetEffects(target?: 'A' | 'B' | 'master'): void {
+    if (!this.isInitialized) return;
+    if (!target) {
+      this.effectsManager.resetAll();
+    } else if (target === 'A') {
+      this.deckA?.effectChain?.resetAll();
+    } else if (target === 'B') {
+      this.deckB?.effectChain?.resetAll();
+    } else {
+      this.masterEffectChain?.resetAll();
+    }
+  }
+
+  /**
+   * Returns the global effects manager instance
+   */
+  public getEffectsManager(): EffectsManager {
+    this.init();
+    return this.effectsManager;
   }
 }
 

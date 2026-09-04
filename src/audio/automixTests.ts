@@ -216,6 +216,36 @@ export function runAutomixUnitTests(): { total: number; passed: number; results:
     assert(customEngine.getConfig().crossfadeCurve === 'exponential', 'Config override for curve should be exponential');
   });
 
+  // ==========================================================================
+  // 6. GENRE ANALYSIS & MASHUP INTEGRATION
+  // ==========================================================================
+
+  test('Genre Integration: Recommended transition style accurately identifies echo for clash', () => {
+    const outgoing = createMockTrack({ genre: 'Death Metal', energy: 0.95 });
+    const incoming = createMockTrack({ genre: 'Smooth Jazz', energy: 0.25 });
+    const style = engine.getRecommendedTransitionStyle(outgoing, incoming);
+    assert(style === 'echo', `Expected 'echo' for clash, got '${style}'`);
+  });
+
+  test('Genre Integration: Recommended transition style identifies cut for high energy bangers at same BPM', () => {
+    const outgoing = createMockTrack({ genre: 'Techno', energy: 0.9, bpm: 130 });
+    const incoming = createMockTrack({ genre: 'Hardstyle', energy: 0.9, bpm: 130 });
+    const style = engine.getRecommendedTransitionStyle(outgoing, incoming);
+    assert(style === 'cut', `Expected 'cut' for peak tracks at 130 BPM, got '${style}'`);
+  });
+
+  test('Genre Integration: sortQueueByFlow organizes queue into cohesive energy and genre progression', () => {
+    const queueEngine = new AutomixEngine();
+    const t1 = createMockTrack({ id: 'm1', title: 'Peak Techno', genre: 'Techno', energy: 0.9 });
+    const t2 = createMockTrack({ id: 'm2', title: 'Warmup Deep House', genre: 'Deep House', energy: 0.4 });
+    const t3 = createMockTrack({ id: 'm3', title: 'Melodic House', genre: 'House', energy: 0.7 });
+    queueEngine.setQueue([t1, t2, t3]);
+
+    const sorted = queueEngine.sortQueueByFlow();
+    assert(sorted.length === 3, 'Queue should retain all tracks');
+    assert(sorted[0].energy! < sorted[1].energy!, 'Warmup track should precede peak track in arc');
+  });
+
   const passedCount = results.filter((r) => r.passed).length;
   return {
     total: results.length,
