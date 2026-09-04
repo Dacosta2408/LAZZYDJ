@@ -90,3 +90,83 @@ input[type=range]:focus {
   animation: pulseGlow 2s infinite ease-in-out;
 }
 
+/* ==========================================================================
+   LAZZYDJ Two-Color Deck System & CSS Variables
+   ========================================================================== */
+
+.deck--a {
+  --deck-accent: #00d2ff;
+  --deck-accent-rgb: 0, 210, 255;
+  --deck-accent-hover: #38bdf8;
+  --deck-accent-glow: rgba(0, 210, 255, 0.45);
+  --deck-accent-bg: rgba(0, 210, 255, 0.07);
+  --deck-accent-border: rgba(0, 210, 255, 0.35);
+  --deck-accent-bright: #67e8f9;
+}
+
+.deck--b {
+  --deck-accent: #f97316;
+  --deck-accent-rgb: 249, 115, 22;
+  --deck-accent-hover: #fb923c;
+  --deck-accent-glow: rgba(249, 115, 22, 0.45);
+  --deck-accent-bg: rgba(249, 115, 22, 0.07);
+  --deck-accent-border: rgba(249, 115, 22, 0.35);
+  --deck-accent-bright: #fdba74;
+}
+
+/* Active and Subdued Deck Elevation */
+.deck--active {
+  border-color: var(--deck-accent) !important;
+  box-shadow: 0 0 24px var(--deck-accent-glow), 0 8px 32px rgba(0, 0, 0, 0.6) !important;
+  transition: box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+.deck--subdued {
+  opacity: 0.9;
+  filter: contrast(0.96);
+  transition: opacity 0.3s ease, filter 0.3s ease;
+}
+
+/* Platter Outer Ring Spinning and Pulsing */
+@keyframes jogPulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 12px var(--deck-accent-glow);
+  }
+  50% {
+    box-shadow: 0 0 22px var(--deck-accent-glow), inset 0 0 10px var(--deck-accent-glow);
+  }
+}
+
+.jog-active-ring {
+  animation: jogPulseGlow 2.5s infinite ease-in-out;
+}
+
+/* Playhead Scanning Beam Glow */
+@keyframes playheadBeam {
+  0%, 100% { opacity: 0.85; filter: drop-shadow(0 0 4px var(--deck-accent)); }
+  50% { opacity: 1; filter: drop-shadow(0 0 8px var(--deck-accent)); }
+}
+
+.playhead-glow {
+  animation: playheadBeam 1.5s infinite ease-in-out;
+}
+
+/* Embedded Automix Toolbar Control Styles */
+.embedded-automix-panel {
+  background: linear-gradient(180deg, #0d121c 0%, #080b11 100%);
+  border: 1px solid #1e293b;
+}
+
+/* Reduced Motion Accessibility */
+@media (prefers-reduced-motion: reduce) {
+  .jog-active-ring,
+  .playhead-glow,
+  .glow-cyan,
+  .animate-spin,
+  .animate-pulse,
+  .animate-ping {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+

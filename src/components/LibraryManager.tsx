@@ -9,6 +9,7 @@ import { SeratoWaveformPreview } from './library/SeratoWaveformPreview';
 import { CamelotKeyBadge } from './library/CamelotKeyBadge';
 import { CoverFlowCarousel } from './library/CoverFlowCarousel';
 import { SamplerPadSection } from './SamplerPadSection';
+import { AutomixToolbarControl, MiniAutomixState, MiniTransitionMode } from './AutomixToolbarControl';
 import { 
   Search, 
   Upload, 
@@ -33,7 +34,8 @@ import {
   CheckCircle2, 
   X,
   Filter,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Radio
 } from 'lucide-react';
 
 export interface LibraryManagerProps {
@@ -56,6 +58,13 @@ export interface LibraryManagerProps {
   onExportLibrary: () => void;
   onImportLibrary: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onUpdateTrack?: (updatedTrack: Track) => void;
+  automixState?: MiniAutomixState;
+  onMiniPause?: () => void;
+  onMiniResume?: () => void;
+  onMiniSkip?: () => void;
+  onMiniTransitionModeChange?: (mode: MiniTransitionMode) => void;
+  showAutomixControl?: boolean;
+  onToggleAutomixControl?: () => void;
 }
 
 type SortField = 'index' | 'title' | 'artist' | 'bpm' | 'key' | 'duration' | 'rating' | 'genre' | 'year';
@@ -92,6 +101,13 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   onExportLibrary,
   onImportLibrary,
   onUpdateTrack,
+  automixState,
+  onMiniPause,
+  onMiniResume,
+  onMiniSkip,
+  onMiniTransitionModeChange,
+  showAutomixControl,
+  onToggleAutomixControl,
 }) => {
   // Navigation View: 'crates' (default table), 'prepare', 'history', 'files'
   const [activeView, setActiveView] = useState<'crates' | 'prepare' | 'history' | 'files'>('crates');
@@ -112,6 +128,8 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   // CoverFlow & Sampler Panels visibility (VirtualDJ Layout)
   const [showCoverFlow, setShowCoverFlow] = useState<boolean>(true);
   const [showSampler, setShowSampler] = useState<boolean>(true);
+  const [showAutomixInternal, setShowAutomixInternal] = useState<boolean>(false);
+  const isAutomixVisible = showAutomixControl !== undefined ? showAutomixControl : showAutomixInternal;
 
   // Selected track & color picker
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
@@ -701,6 +719,24 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
             <span className="hidden sm:inline">Sampler</span>
           </button>
 
+          {/* Embedded Automix Live Control Toggle */}
+          {automixState && onMiniPause && onMiniResume && onMiniSkip && onMiniTransitionModeChange && (
+            <button
+              id="btn-toggle-automix-live"
+              onClick={onToggleAutomixControl || (() => setShowAutomixInternal(!showAutomixInternal))}
+              className={`px-2 py-1 rounded text-xs flex items-center gap-1 border transition-all cursor-pointer ${
+                isAutomixVisible || automixState.isActive
+                  ? 'bg-emerald-950 text-emerald-300 border-emerald-500 font-bold shadow-[0_0_8px_rgba(16,185,129,0.3)]'
+                  : 'bg-slate-900 hover:bg-slate-800 text-slate-400 border-slate-800'
+              }`}
+              title="Toggle Embedded Automix Live Control"
+            >
+              <Radio className={`w-3 h-3 ${automixState.isActive ? 'text-emerald-400 animate-pulse' : 'text-slate-400'}`} />
+              <span className="hidden sm:inline">Automix</span>
+              {automixState.isActive && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping ml-0.5" />}
+            </button>
+          )}
+
           {/* Export JSON backup */}
           <button
             id="btn-export-library"
@@ -712,6 +748,28 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
           </button>
         </div>
       </div>
+
+      {/* ========================================================================= */}
+      {/* EMBEDDED AUTOMIX LIVE CONTROL ROW (When active or toggled)               */}
+      {/* ========================================================================= */}
+      {(isAutomixVisible || (automixState && automixState.isActive)) &&
+        automixState &&
+        onMiniPause &&
+        onMiniResume &&
+        onMiniSkip &&
+        onMiniTransitionModeChange && (
+          <div className="shrink-0 mb-1">
+            <AutomixToolbarControl
+              automixState={automixState}
+              onPause={onMiniPause}
+              onResume={onMiniResume}
+              onSkip={onMiniSkip}
+              onTransitionModeChange={onMiniTransitionModeChange}
+              isExpanded={isAutomixVisible}
+              onToggleExpand={onToggleAutomixControl || (() => setShowAutomixInternal(!showAutomixInternal))}
+            />
+          </div>
+        )}
 
       {/* ========================================================================= */}
       {/* 2. MAIN WORKSPACE: SERATO CRATE TREE + ACTIVE VIEW PANE                  */}

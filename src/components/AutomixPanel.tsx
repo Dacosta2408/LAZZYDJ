@@ -508,14 +508,14 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
                     {harmonic && (
                       <span
                         className={`px-1 py-0.5 rounded text-[9px] font-bold border flex items-center gap-0.5 ${
-                          harmonic.compatible
+                          harmonic.status !== 'CLASH'
                             ? 'bg-emerald-950/80 text-emerald-300 border-emerald-700'
                             : 'bg-slate-950 text-slate-500 border-slate-800'
                         }`}
-                        title={`Harmonic Mix: ${harmonic.relationship}`}
+                        title={`Harmonic Mix: ${harmonic.description}`}
                       >
                         <Sparkles className="w-2.5 h-2.5 text-emerald-400" />
-                        <span>{harmonic.compatible ? harmonic.relationship : 'No Match'}</span>
+                        <span>{harmonic.status !== 'CLASH' ? harmonic.status : 'Clash'}</span>
                       </span>
                     )}
 

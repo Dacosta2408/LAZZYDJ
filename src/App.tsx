@@ -7,7 +7,8 @@ import { WaveformDisplay } from './components/WaveformDisplay';
 import { Deck } from './components/Deck';
 import { MixerSection } from './components/MixerSection';
 import { LibraryManager } from './components/LibraryManager';
-import { MiniController, MiniTransitionMode, MiniAutomixState } from './components/MiniController';
+import { MiniTransitionMode, MiniAutomixState } from './components/MiniController';
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 
 export default function App() {
   const [isEngineReady, setIsEngineReady] = useState(false);
@@ -811,6 +812,25 @@ export default function App() {
     }));
   }, []);
 
+  // Global Automix keyboard shortcuts (Space: pause/resume, RightArrow: skip, 1-4: modes)
+  useKeyboardShortcuts(
+    {
+      onTogglePlayPause: () => {
+        if (miniAutomixState.isActive && !miniAutomixState.isPaused) handleMiniPause();
+        else handleMiniResume();
+      },
+      onSkipNext: handleMiniSkip,
+      onSelectMode: (index) => {
+        const modes: MiniTransitionMode[] = ['Smooth', 'Cut', 'Mashup', 'Echo'];
+        if (index >= 0 && index < modes.length) {
+          handleMiniTransitionModeChange(modes[index]);
+        }
+      },
+      onToggleMiniController: () => setShowMiniController((prev) => !prev),
+    },
+    { enabled: true }
+  );
+
   return (
     <div className="h-screen w-screen bg-[#07090e] text-slate-100 flex flex-col overflow-hidden select-none">
       {/* 1. Title Bar (Audio Engine Monitor, Latency Gauge, Headroom Limiter, Window Controls) */}
@@ -924,7 +944,7 @@ export default function App() {
           />
         </div>
 
-        {/* 4. Integrated Library Manager & Hard Drive File Navigator */}
+        {/* 4. Integrated Library Manager, Hard Drive Navigator & Embedded Automix Live Control */}
         <LibraryManager
           tracks={tracks}
           playlists={playlists}
@@ -945,21 +965,15 @@ export default function App() {
           onExportLibrary={handleExportLibrary}
           onImportLibrary={handleImportLibrary}
           onUpdateTrack={handleUpdateTrack}
+          automixState={miniAutomixState}
+          onMiniPause={handleMiniPause}
+          onMiniResume={handleMiniResume}
+          onMiniSkip={handleMiniSkip}
+          onMiniTransitionModeChange={handleMiniTransitionModeChange}
+          showAutomixControl={showMiniController}
+          onToggleAutomixControl={() => setShowMiniController((prev) => !prev)}
         />
       </div>
-
-      {/* 5. Floating Draggable Automix Mini Controller HUD */}
-      {showMiniController && (
-        <MiniController
-          automixState={miniAutomixState}
-          onPause={handleMiniPause}
-          onResume={handleMiniResume}
-          onSkip={handleMiniSkip}
-          onTransitionModeChange={handleMiniTransitionModeChange}
-          initialCorner="bottom-right"
-          enableKeyboardShortcuts={true}
-        />
-      )}
     </div>
   );
 }
