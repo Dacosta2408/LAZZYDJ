@@ -10,7 +10,9 @@ import {
   ChevronDown,
   Activity,
   Layers,
-  Disc3
+  Disc3,
+  ArrowRightLeft,
+  Radio
 } from 'lucide-react';
 
 interface TitleBarProps {
@@ -24,6 +26,10 @@ interface TitleBarProps {
   deckBBpm?: number;
   showMiniController?: boolean;
   onToggleMiniController?: () => void;
+  isAutomixActive?: boolean;
+  onToggleAutomix?: () => void;
+  showAutomixPanel?: boolean;
+  onToggleAutomixPanel?: () => void;
 }
 
 export const TitleBar: React.FC<TitleBarProps> = ({
@@ -37,6 +43,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   deckBBpm = 126,
   showMiniController = true,
   onToggleMiniController,
+  isAutomixActive = false,
+  onToggleAutomix,
+  showAutomixPanel = false,
+  onToggleAutomixPanel,
 }) => {
   const [driver, setDriver] = useState<'WASAPI' | 'ASIO' | 'CoreAudio'>('WASAPI');
   const [currentTimeStr, setCurrentTimeStr] = useState('00:11:40');
@@ -212,6 +222,46 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             title={`Master Volume: ${Math.round(masterVolume * 100)}%`}
           />
         </div>
+
+        {/* Automix Master Mode Toggle */}
+        {onToggleAutomix && (
+          <button
+            id="btn-toggle-automix-master"
+            type="button"
+            onClick={onToggleAutomix}
+            className={`px-2 py-0.5 rounded text-[10px] font-black flex items-center gap-1.5 transition-all cursor-pointer ${
+              isAutomixActive
+                ? 'bg-emerald-950/90 text-emerald-300 border border-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.4)]'
+                : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+            }`}
+            title="Toggle Automix Mode On/Off (Keyboard shortcut: Space)"
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                isAutomixActive ? 'bg-emerald-400 animate-ping' : 'bg-slate-600'
+              }`}
+            />
+            <span>AUTOMIX: {isAutomixActive ? 'ON' : 'OFF'}</span>
+          </button>
+        )}
+
+        {/* Automix Queue Panel Toggle */}
+        {onToggleAutomixPanel && (
+          <button
+            id="btn-toggle-automix-panel"
+            type="button"
+            onClick={onToggleAutomixPanel}
+            className={`px-2 py-0.5 rounded text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
+              showAutomixPanel
+                ? 'bg-cyan-950/90 text-cyan-300 border border-cyan-500 shadow-[0_0_8px_rgba(6,182,212,0.35)]'
+                : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+            }`}
+            title="Toggle Automix Playlist Queue & Controls Panel"
+          >
+            <ArrowRightLeft className="w-3 h-3 text-cyan-400" />
+            <span className="hidden sm:inline">QUEUE</span>
+          </button>
+        )}
 
         {/* Automix Mini HUD Toggle */}
         {onToggleMiniController && (

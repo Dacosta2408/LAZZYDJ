@@ -42,7 +42,7 @@ export type AutomixState = 'IDLE' | 'LOADING' | 'CUEING' | 'MIXING' | 'PLAYING';
 /**
  * Supported transition styles
  */
-export type TransitionMode = 'SMOOTH' | 'CUT' | 'MASHUP';
+export type TransitionMode = 'SMOOTH' | 'CUT' | 'MASHUP' | 'ECHO';
 
 /**
  * Crossfade attenuation curves
@@ -988,6 +988,23 @@ export class AutomixEngine {
 
     this.emit('transitionStart', transEvent);
 
+    // Apply automated transition effect preset based on transitionMode
+    if (typeof audioEngine.applyTransitionPreset === 'function') {
+      try {
+        if (this.config.transitionMode === 'SMOOTH') {
+          audioEngine.applyTransitionPreset('smoothFade', outgoingDeckId, duration);
+        } else if (this.config.transitionMode === 'CUT') {
+          audioEngine.applyTransitionPreset('dropIn', incomingDeckId, 0.2);
+        } else if (this.config.transitionMode === 'MASHUP') {
+          audioEngine.applyTransitionPreset('reverbTail', outgoingDeckId, duration);
+        } else if (this.config.transitionMode === 'ECHO') {
+          audioEngine.applyTransitionPreset('echoOut', outgoingDeckId, duration, { bpm: outgoingDeck.track.bpm });
+        }
+      } catch (e) {
+        console.warn('[AutomixEngine] Failed to apply transition effect preset:', e);
+      }
+    }
+
     // Apply Web Audio API Automation Curve
     this.scheduleWebAudioCrossfade(outgoingDeckId, incomingDeckId, startTime, duration);
 
@@ -1147,6 +1164,8 @@ export class AutomixEngine {
     // Reset faders
     audioEngine.deckA.faderGain.gain.value = this.activeDeckId === 'A' ? 1.0 : 0.0;
     audioEngine.deckB.faderGain.gain.value = this.activeDeckId === 'B' ? 1.0 : 0.0;
+    audioEngine.resetEffects('A');
+    audioEngine.resetEffects('B');
 
     this.setState('PLAYING');
     this.activeTransition = null;

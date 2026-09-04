@@ -20,19 +20,32 @@ import {
   ListMusic,
   Sliders,
   Flame,
-  ArrowRightLeft
+  ArrowRightLeft,
+  ChevronUp,
+  ChevronDown,
+  Sparkles,
+  Zap,
+  X
 } from 'lucide-react';
 import { useAutomix } from '../hooks/useAutomix';
 import { runAutomixUnitTests } from '../audio/automixTests';
+import { scoreGenreCompatibility } from '../utils/genreAnalysis';
+import { evaluateHarmonicMix } from '../audio/analyzer';
 import { Track } from '../types';
 
 interface AutomixPanelProps {
   availableTracks?: Track[];
+  currentTrack?: Track | null;
+  onReorder?: (queue: Track[]) => void;
+  onClose?: () => void;
   className?: string;
 }
 
 export const AutomixPanel: React.FC<AutomixPanelProps> = ({
   availableTracks = [],
+  currentTrack = null,
+  onReorder,
+  onClose,
   className = '',
 }) => {
   const {
@@ -53,6 +66,7 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
     clearQueue,
     shuffleQueue,
     clearError,
+    engine,
   } = useAutomix();
 
   const [showConfig, setShowConfig] = useState(false);
@@ -113,8 +127,18 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
             title="Run Automix Web Audio Unit Tests"
           >
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="hidden sm:inline">TEST SUITE</span>
+            <span className="hidden sm:inline">TESTS</span>
           </button>
+
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded transition-colors ml-1"
+              title="Close Automix Panel"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -220,7 +244,7 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
 
         {/* Transition Mode Selector */}
         <div className="flex rounded bg-slate-950 border border-slate-800 p-0.5">
-          {(['SMOOTH', 'CUT', 'MASHUP'] as const).map((m) => (
+          {(['SMOOTH', 'CUT', 'MASHUP', 'ECHO'] as const).map((m) => (
             <button
               key={m}
               onClick={() => updateConfig({ transitionMode: m })}
@@ -379,6 +403,18 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
               </button>
             )}
             <button
+              onClick={() => {
+                engine.sortQueueByFlow();
+                if (onReorder) onReorder(engine.getQueue());
+              }}
+              disabled={queue.length <= 1}
+              className="hover:text-amber-300 cursor-pointer disabled:opacity-40 flex items-center gap-1"
+              title="Sort Queue by Harmonic & Energy Flow"
+            >
+              <Sparkles className="w-3 h-3 text-amber-400" />
+              FLOW
+            </button>
+            <button
               onClick={shuffleQueue}
               disabled={queue.length === 0}
               className="hover:text-white cursor-pointer disabled:opacity-40 flex items-center gap-1"
@@ -403,56 +439,145 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
         {queue.length === 0 ? (
           <div className="p-4 bg-slate-950 rounded border border-dashed border-slate-800 text-center text-slate-500">
             <Music className="w-6 h-6 mx-auto mb-1 opacity-40" />
-            <p className="text-[11px]">Automix queue is empty.</p>
+            <p className="text-[11px] font-bold text-slate-400">Add tracks to start automix</p>
             <p className="text-[10px] text-slate-600 mt-0.5">
-              Click &quot;+ ADD ALL TRACKS&quot; above or drag tracks from your library to auto-mix your set.
+              Click &quot;+ ADD ALL TRACKS&quot; or use the library buttons to build your auto-mix set.
             </p>
           </div>
         ) : (
-          <div className="max-h-36 overflow-y-auto flex flex-col gap-1 pr-1">
-            {queue.map((track, idx) => (
-              <div
-                key={`${track.id}-${idx}`}
-                className="flex items-center justify-between p-1.5 rounded bg-slate-900/80 hover:bg-slate-900 border border-slate-800/80 text-[11px] group transition-colors"
-              >
-                <div className="flex items-center gap-2 truncate max-w-[70%]">
-                  <span className="w-4 text-center font-bold text-slate-500 text-[10px]">
-                    {idx + 1}
-                  </span>
-                  <div className="truncate">
-                    <span className="font-bold text-slate-200">{track.title}</span>
-                    <span className="text-slate-500 ml-1.5">by {track.artist}</span>
+          <div className="max-h-44 overflow-y-auto flex flex-col gap-1 pr-1">
+            {queue.map((track, idx) => {
+              // Calculate harmonic compatibility if currentTrack is provided
+              const harmonic = currentTrack && track.camelotKey
+                ? evaluateHarmonicMix(currentTrack.camelotKey, track.camelotKey)
+                : null;
+              const genreScore = currentTrack && track.genre
+                ? scoreGenreCompatibility(currentTrack.genre, track.genre)
+                : null;
+              const genrePercent = genreScore !== null ? Math.round(genreScore * 100) : null;
+              const energyVal = track.energy !== undefined ? Math.round(track.energy * 100) : null;
+
+              const handleMove = (delta: number) => {
+                const targetIdx = idx + delta;
+                if (targetIdx < 0 || targetIdx >= queue.length) return;
+                const updated = [...queue];
+                const [item] = updated.splice(idx, 1);
+                updated.splice(targetIdx, 0, item);
+                engine.setQueue(updated);
+                if (onReorder) onReorder(updated);
+              };
+
+              return (
+                <div
+                  key={`${track.id}-${idx}`}
+                  className="flex items-center justify-between p-1.5 rounded bg-slate-900/80 hover:bg-slate-900 border border-slate-800/80 text-[11px] group transition-colors"
+                >
+                  <div className="flex items-center gap-2 truncate max-w-[55%]">
+                    {/* Reorder arrows */}
+                    <div className="flex flex-col items-center justify-center opacity-40 group-hover:opacity-100 transition-opacity">
+                      <button
+                        onClick={() => handleMove(-1)}
+                        disabled={idx === 0}
+                        className="p-0.5 hover:text-cyan-300 disabled:opacity-20 disabled:hover:text-inherit"
+                        title="Move Up"
+                      >
+                        <ChevronUp className="w-2.5 h-2.5" />
+                      </button>
+                      <button
+                        onClick={() => handleMove(1)}
+                        disabled={idx === queue.length - 1}
+                        className="p-0.5 hover:text-cyan-300 disabled:opacity-20 disabled:hover:text-inherit"
+                        title="Move Down"
+                      >
+                        <ChevronDown className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+
+                    <span className="w-3.5 text-center font-bold text-slate-500 text-[10px]">
+                      {idx + 1}
+                    </span>
+                    <div className="truncate">
+                      <span className="font-bold text-slate-200">{track.title}</span>
+                      <span className="text-slate-500 ml-1.5 hidden md:inline">by {track.artist}</span>
+                    </div>
+                  </div>
+
+                  {/* Compatibility Indicators & Controls */}
+                  <div className="flex items-center gap-1.5">
+                    {/* Harmonic Match Badge */}
+                    {harmonic && (
+                      <span
+                        className={`px-1 py-0.5 rounded text-[9px] font-bold border flex items-center gap-0.5 ${
+                          harmonic.compatible
+                            ? 'bg-emerald-950/80 text-emerald-300 border-emerald-700'
+                            : 'bg-slate-950 text-slate-500 border-slate-800'
+                        }`}
+                        title={`Harmonic Mix: ${harmonic.relationship}`}
+                      >
+                        <Sparkles className="w-2.5 h-2.5 text-emerald-400" />
+                        <span>{harmonic.compatible ? harmonic.relationship : 'No Match'}</span>
+                      </span>
+                    )}
+
+                    {/* Genre match % */}
+                    {genrePercent !== null && (
+                      <span
+                        className={`text-[9px] font-mono px-1 rounded ${
+                          genrePercent >= 75
+                            ? 'text-cyan-300 bg-cyan-950/60'
+                            : genrePercent >= 50
+                            ? 'text-amber-300 bg-amber-950/60'
+                            : 'text-slate-500 bg-slate-900'
+                        }`}
+                        title={`Genre compatibility with current track: ${genrePercent}%`}
+                      >
+                        {genrePercent}% Gen
+                      </span>
+                    )}
+
+                    {/* Energy */}
+                    {energyVal !== null && (
+                      <span
+                        className="text-[9px] font-mono text-amber-400 flex items-center gap-0.5"
+                        title={`Energy Profile: ${energyVal}%`}
+                      >
+                        <Zap className="w-2.5 h-2.5" />
+                        {energyVal}%
+                      </span>
+                    )}
+
+                    {/* BPM */}
+                    <span className="text-slate-400 font-mono text-[10px] hidden sm:inline">
+                      {track.bpm.toFixed(0)} BPM
+                    </span>
+
+                    {/* Key */}
+                    {track.camelotKey && (
+                      <span className="px-1 rounded bg-slate-800 text-slate-300 font-bold text-[9px]">
+                        {track.camelotKey}
+                      </span>
+                    )}
+
+                    {idx > 0 && (
+                      <button
+                        onClick={() => enqueueNext(track)}
+                        className="opacity-0 group-hover:opacity-100 text-cyan-400 hover:text-cyan-200 text-[9px] px-1 font-bold transition-opacity"
+                        title="Move to Next in Line"
+                      >
+                        NEXT
+                      </button>
+                    )}
+                    <button
+                      onClick={() => removeFromQueue(track.id)}
+                      className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-rose-400 transition-opacity p-0.5"
+                      title="Remove from queue"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="text-slate-400 font-mono text-[10px]">
-                    {track.bpm.toFixed(0)} BPM
-                  </span>
-                  {track.camelotKey && (
-                    <span className="px-1 rounded bg-slate-800 text-slate-300 font-bold text-[9px]">
-                      {track.camelotKey}
-                    </span>
-                  )}
-                  {idx > 0 && (
-                    <button
-                      onClick={() => enqueueNext(track)}
-                      className="opacity-0 group-hover:opacity-100 text-cyan-400 hover:text-cyan-200 text-[10px] px-1 font-bold"
-                      title="Play Next"
-                    >
-                      PLAY NEXT
-                    </button>
-                  )}
-                  <button
-                    onClick={() => removeFromQueue(track.id)}
-                    className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-rose-400 transition-opacity"
-                    title="Remove from queue"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

@@ -5,6 +5,7 @@ export interface KeyboardShortcutHandlers {
   onSkipNext?: () => void;
   onSelectMode?: (index: number) => void;
   onToggleCollapse?: () => void;
+  onToggleMiniController?: () => void;
 }
 
 export interface UseKeyboardShortcutsOptions {
@@ -72,9 +73,12 @@ export function useKeyboardShortcuts(
         return;
       }
 
-      // Optional 'm' or 'c' to toggle collapse
-      if (event.key.toLowerCase() === 'm' && (event.altKey || event.ctrlKey)) {
-        if (handlers.onToggleCollapse) {
+      // 'm' or 'M' to toggle MiniController visibility or collapse
+      if (event.key.toLowerCase() === 'm') {
+        if (handlers.onToggleMiniController) {
+          if (preventDefault) event.preventDefault();
+          handlers.onToggleMiniController();
+        } else if (handlers.onToggleCollapse) {
           if (preventDefault) event.preventDefault();
           handlers.onToggleCollapse();
         }
