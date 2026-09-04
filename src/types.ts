@@ -80,6 +80,17 @@ export interface AutoMixConfig {
   targetDeck: 'A' | 'B';
 }
 
+// Re-export AutomixEngine types
+export type {
+  AutomixState,
+  TransitionMode,
+  CrossfadeCurve,
+  AutomixConfig,
+  TransitionPoint,
+  TransitionEvent,
+  AutomixError,
+} from './audio/automixEngine';
+
 export interface SmartCrateCriteria {
   bpmEnabled?: boolean;
   minBpm?: number;

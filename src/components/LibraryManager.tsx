@@ -1129,9 +1129,9 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
           </div>
         )}
 
-        {/* Right: 8-Pad Performance Sampler */}
+        {/* Right: 8-Pad Performance Sampler & Automix Hub */}
         {showSampler && (
-          <SamplerPadSection />
+          <SamplerPadSection availableTracks={tracks} />
         )}
       </div>
 
