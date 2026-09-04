@@ -124,3 +124,5 @@ export interface AudioEngineStats {
   state: AudioContextState;
   isElectronMode: boolean;
 }
+
+export type WorkspaceMode = 'two-deck' | 'four-deck' | 'automix';

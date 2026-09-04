@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { DeckState, Track, Playlist, AutoMixConfig, AudioEngineStats } from './types';
+import { AlertTriangle, X } from 'lucide-react';
+import { DeckState, Track, Playlist, AutoMixConfig, AudioEngineStats, WorkspaceMode } from './types';
 import { audioEngine } from './audio/audioEngine';
 import { getInitialDemoTracks } from './audio/synthesizer';
 import { TitleBar } from './components/TitleBar';
@@ -9,6 +10,8 @@ import { MixerSection } from './components/MixerSection';
 import { LibraryManager } from './components/LibraryManager';
 import { MiniTransitionMode, MiniAutomixState } from './components/MiniController';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { generateSmartRandomQueue } from './utils/smartAutomixQueue';
+import { useAutomix } from './hooks/useAutomix';
 
 export default function App() {
   const [isEngineReady, setIsEngineReady] = useState(false);
@@ -31,6 +34,20 @@ export default function App() {
   const [activePlaylistId, setActivePlaylistId] = useState('pl-all');
   const [lastCloudSync, setLastCloudSync] = useState<string | null>(null);
   const [isWaveformVisible, setIsWaveformVisible] = useState(true);
+
+  // Workspace Mode (2 Deck, 4 Deck, Automix)
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('two-deck');
+  const [automixNotice, setAutomixNotice] = useState<string | null>(null);
+
+  // Master Stereo Output VU & Clipping Meter
+  const [masterVu, setMasterVu] = useState<{ left: number; right: number; isClipping: boolean }>({
+    left: 0,
+    right: 0,
+    isClipping: false,
+  });
+
+  // Automix Engine integration hook
+  const automixHook = useAutomix();
 
   // Deck A State
   const [deckA, setDeckA] = useState<DeckState>({
@@ -209,6 +226,9 @@ export default function App() {
       const timeB = audioEngine.getCurrentTime('B');
       const vuA = audioEngine.getDeckVu('A');
       const vuB = audioEngine.getDeckVu('B');
+      const mVu = audioEngine.getMasterVu();
+
+      setMasterVu(mVu);
 
       // Update Deck A time & VU
       setDeckA((prev) => {
@@ -812,6 +832,106 @@ export default function App() {
     }));
   }, []);
 
+  // Workspace Mode Selector Handler (2 Deck, 4 Deck, Automix)
+  const handleSelectWorkspaceMode = useCallback(
+    (mode: WorkspaceMode) => {
+      if (mode === 'two-deck') {
+        setWorkspaceMode('two-deck');
+        setAutomixNotice(null);
+
+        // Safely exit Automix mode: clean stop, abort transition, restore levels
+        if (automix.activeTransition) {
+          handleCancelAutomix();
+        }
+        automixHook.stopAutomix();
+        automixHook.abortTransition();
+
+        // Restore clean stem levels
+        audioEngine.setStemLevels('A', deckA.stems);
+        audioEngine.setStemLevels('B', deckB.stems);
+
+        setAutomix((prev) => ({
+          ...prev,
+          activeTransition: false,
+          transitionProgress: 0,
+          statusText: 'Manual 2-Deck Control',
+        }));
+      } else if (mode === 'four-deck') {
+        // Explain precisely which missing architecture prevents true 4-deck support
+        setAutomixNotice(
+          '4-Deck playback is coming soon: Decks C & D Web Audio routing, audio graph nodes, and quad channel faders are currently in development.'
+        );
+      } else if (mode === 'automix') {
+        // 1. Validate that there are at least 2 usable/analyzed playlist tracks
+        const currentPlaylist =
+          playlists.find((p) => p.id === activePlaylistId) || playlists[0];
+        const candidateTracks = (
+          currentPlaylist?.tracks?.length ? currentPlaylist.tracks : tracks
+        ).filter((t) => t && t.bpm > 0 && t.duration > 0);
+
+        if (candidateTracks.length < 2) {
+          // Do not start automix. Keep user in safe non-playing state.
+          setAutomixNotice(
+            'Add at least 2 analyzed tracks to the playlist to start Automix.'
+          );
+          return;
+        }
+
+        setAutomixNotice(null);
+        setWorkspaceMode('automix');
+
+        // 2. Intelligent track randomization
+        const activePlayingTrack = deckA.isPlaying
+          ? deckA.track
+          : deckB.isPlaying
+          ? deckB.track
+          : deckA.track;
+
+        const smartQueue = generateSmartRandomQueue(
+          candidateTracks,
+          activePlayingTrack
+        );
+
+        // 3. Set the queue into the existing AutomixEngine via hook
+        automixHook.engine.setQueue(smartQueue);
+
+        // If Deck A doesn't have a track, load the first track
+        if (!deckA.track && smartQueue.length > 0) {
+          handleLoadTrackToDeck('A', smartQueue[0]);
+        }
+        // If Deck B doesn't have a track, load the second track
+        if (!deckB.track && smartQueue.length > 1) {
+          handleLoadTrackToDeck('B', smartQueue[1]);
+        }
+
+        // Start existing automix behavior
+        automixHook.startAutomix();
+
+        // If neither deck is currently playing, start playing Deck A
+        if (!deckA.isPlaying && !deckB.isPlaying) {
+          audioEngine.play('A');
+          setDeckA((d) => ({ ...d, isPlaying: true }));
+        }
+
+        setAutomix((prev) => ({
+          ...prev,
+          statusText: 'Automix Active (Smart Order)',
+        }));
+      }
+    },
+    [
+      automix.activeTransition,
+      handleCancelAutomix,
+      automixHook,
+      deckA,
+      deckB,
+      playlists,
+      activePlaylistId,
+      tracks,
+      handleLoadTrackToDeck,
+    ]
+  );
+
   // Global Automix keyboard shortcuts (Space: pause/resume, RightArrow: skip, 1-4: modes)
   useKeyboardShortcuts(
     {
@@ -833,15 +953,43 @@ export default function App() {
 
   return (
     <div className="h-screen w-screen bg-[#07090e] text-slate-100 flex flex-col overflow-hidden select-none">
-      {/* 1. Title Bar (Audio Engine Monitor, Latency Gauge, Headroom Limiter, Window Controls) */}
+      {/* 1. Title Bar (Header Branding, Workspace Mode Selector, Stereo Master Meter) */}
       <TitleBar
         latencyMs={latencyStats.latencyMs}
         sampleRate={latencyStats.sampleRate}
         masterVolume={masterVolume}
         onMasterVolumeChange={setMasterVolume}
-        showMiniController={showMiniController}
-        onToggleMiniController={() => setShowMiniController((prev) => !prev)}
+        workspaceMode={workspaceMode}
+        onSelectWorkspaceMode={handleSelectWorkspaceMode}
+        masterVu={masterVu}
+        isAutomixActive={
+          workspaceMode === 'automix' ||
+          automixHook.state === 'MIXING' ||
+          automixHook.state === 'PLAYING'
+        }
       />
+
+      {/* Inline Notice Banner (e.g. Automix track requirement or 4-Deck architecture explanation) */}
+      {automixNotice && (
+        <div
+          id="automix-inline-notice"
+          className="bg-amber-950/90 border-b border-amber-500/70 px-4 py-2 text-xs font-mono text-amber-200 flex items-center justify-between shadow-md shrink-0"
+          role="alert"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>{automixNotice}</span>
+          </div>
+          <button
+            onClick={() => setAutomixNotice(null)}
+            className="text-amber-400 hover:text-amber-100 p-0.5 rounded cursor-pointer transition-colors"
+            title="Dismiss notice"
+            aria-label="Dismiss notice"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* 2. Master Waveforms (Stacked Real-Time Dual Running Waveform Canvas, Phase Lock Gauge, Collapsible) */}
       <WaveformDisplay

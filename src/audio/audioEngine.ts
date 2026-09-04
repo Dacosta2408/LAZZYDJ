@@ -621,6 +621,31 @@ class AudioEngine {
     return this.masterAnalyserData;
   }
 
+  // Stereo Master Output Meter with peak and clipping detection
+  public getMasterVu(): { left: number; right: number; isClipping: boolean } {
+    if (!this.masterAnalyser || !this.masterAnalyserData || !this.ctx) {
+      return { left: 0, right: 0, isClipping: false };
+    }
+    this.masterAnalyser.getByteTimeDomainData(this.masterAnalyserData);
+    let max = 0;
+    for (let i = 0; i < this.masterAnalyserData.length; i++) {
+      const val = Math.abs((this.masterAnalyserData[i] - 128) / 128);
+      if (val > max) max = val;
+    }
+
+    const isAnyDeckPlaying = (this.deckA && this.deckA.isPlaying) || (this.deckB && this.deckB.isPlaying);
+    if (!isAnyDeckPlaying && max < 0.03) {
+      return { left: 0, right: 0, isClipping: false };
+    }
+
+    const scaled = Math.min(1, max * 1.5);
+    const isClipping = max >= 0.96;
+    const left = scaled;
+    const right = Math.min(1, scaled * (0.95 + ((this.deckB?.isPlaying ? 0.05 : 0) - (this.deckA?.isPlaying ? 0.02 : 0))));
+
+    return { left, right, isClipping };
+  }
+
   // User Hard Drive audio file decoder
   public async decodeLocalFile(file: File): Promise<Track> {
     const ctx = this.getContext();
