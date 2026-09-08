@@ -897,7 +897,7 @@ export default function App() {
   );
 
   return (
-    <div className="app-shell w-screen bg-[#07090e] text-slate-100 select-none font-sans">
+    <div className={`app-shell w-screen bg-[#07090e] text-slate-100 select-none font-sans ${isLibraryMaximized ? 'app-shell--library-maximized' : ''}`}>
       {/* 1. REGION 1: HEADER (Title Bar, Workspace Mode Selector, Notices, Master Waveform Canvas) */}
       <header className="shrink-0 flex flex-col w-full z-20">
         <TitleBar

@@ -38,22 +38,25 @@
    Deck Tempo / Pitch Horizontal Control
    ========================================================================== */
 
+.deck {
+  min-width: 0;
+  min-height: 0;
+}
+
 .deck-tempo {
-  width: 100%;
+  flex: 0 0 13rem;
+  width: 13rem;
   max-width: 100%;
   min-width: 0;
-  flex: 1 1 auto;
-  min-inline-size: 0;
-  overflow: hidden;
+  position: relative;
   box-sizing: border-box;
 }
 
-@media (min-width: 768px) {
+@media (max-width: 640px) {
   .deck-tempo {
-    width: 13rem;
-    min-width: 13rem;
-    max-width: 13rem;
-    flex: 0 0 13rem;
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: 100%;
   }
 }
 
@@ -62,9 +65,11 @@
   appearance: none;
   display: block;
   width: 100%;
-  min-width: 0;
   max-width: 100%;
+  min-width: 0;
   box-sizing: border-box;
+  position: relative;
+  inset: auto;
   height: 26px;
   min-height: 26px;
   cursor: pointer;
@@ -419,57 +424,59 @@ input[type=range].h-1\.5::-moz-range-track {
    ========================================================================== */
 
 .app-shell {
-  height: 100dvh;
-  min-height: 0;
+  min-height: 100dvh;
   min-width: 0;
   display: grid;
   grid-template-rows:
     auto
-    minmax(340px, 52dvh)
-    minmax(320px, 1fr);
-  overflow: hidden;
+    minmax(400px, 48dvh)
+    minmax(360px, 1fr);
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
-/* Fallback for short viewport heights or high browser zoom (125%, 150%) so library remains fully reachable */
-@media (max-height: 800px) {
-  .app-shell {
-    height: auto;
-    min-height: 100dvh;
-    grid-template-rows:
-      auto
-      minmax(320px, auto)
-      minmax(340px, 1fr);
-    overflow-y: auto;
-    overflow-x: hidden;
-  }
+.app-shell--library-maximized {
+  grid-template-rows:
+    auto
+    auto
+    1fr;
 }
 
 .workspace-region {
   min-height: 0;
   min-width: 0;
-  max-height: none;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .library-region {
-  min-height: 320px;
+  flex: 1 1 auto;
+  min-height: 360px;
   min-width: 0;
-  overflow: hidden;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .library-manager {
-  height: 100%;
+  flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
+  height: auto;
   display: flex;
   flex-direction: column;
 }
 
 .library-main-content {
+  flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
+}
+
+#track-table-scroll-container {
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
 }
 

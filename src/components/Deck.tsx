@@ -219,7 +219,7 @@ export const Deck: React.FC<DeckProps> = ({
   return (
     <div
       id={`deck-${deck.deckId.toLowerCase()}-container`}
-      className={`flex-1 bg-[#090b10] border border-slate-800 rounded-xl p-3 flex flex-col justify-between gap-2.5 shadow-2xl select-none font-mono text-xs transition-all ${deckColorClass} ${activeClass}`}
+      className={`deck flex-1 min-w-0 min-h-0 bg-[#090b10] border border-slate-800 rounded-xl p-3 flex flex-col justify-between gap-2.5 shadow-2xl select-none font-mono text-xs transition-all ${deckColorClass} ${activeClass}`}
       style={{
         boxShadow: isActive ? '0 0 20px var(--deck-accent-glow), 0 10px 30px rgba(0,0,0,0.8)' : undefined,
       }}

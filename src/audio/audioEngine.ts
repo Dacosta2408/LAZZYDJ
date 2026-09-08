@@ -621,7 +621,16 @@ class AudioEngine {
       if (!deck || !deck.faderGain) continue;
       const assign = this.crossfaderAssignments[id] || (id === 'B' || id === 'D' ? 'B' : 'A');
       const targetGain = assign === 'A' ? gainA : assign === 'B' ? gainB : 1.0;
-      deck.faderGain.gain.setTargetAtTime(targetGain, t, 0.008);
+      try {
+        deck.faderGain.gain.setTargetAtTime(targetGain, t, 0.008);
+      } catch {
+        try {
+          deck.faderGain.gain.cancelScheduledValues(0);
+          deck.faderGain.gain.setValueAtTime(targetGain, t);
+        } catch {
+          deck.faderGain.gain.value = targetGain;
+        }
+      }
     }
   }
 

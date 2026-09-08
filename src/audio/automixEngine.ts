@@ -1049,27 +1049,36 @@ export class AutomixEngine {
     const outgoingFader = outgoingDeckId === 'A' ? audioEngine.deckA.faderGain : audioEngine.deckB.faderGain;
     const incomingFader = incomingDeckId === 'A' ? audioEngine.deckA.faderGain : audioEngine.deckB.faderGain;
 
-    const samplePoints = 64;
-    const outgoingCurve = new Float32Array(samplePoints);
-    const incomingCurve = new Float32Array(samplePoints);
-
-    for (let i = 0; i < samplePoints; i++) {
-      const progress = i / (samplePoints - 1);
-      const { gainA, gainB } = this.evaluateCrossfadeCurve(progress, this.config.crossfadeCurve);
-      outgoingCurve[i] = gainA;
-      incomingCurve[i] = gainB;
-    }
-
     try {
-      outgoingFader.gain.cancelScheduledValues(startTime);
-      incomingFader.gain.cancelScheduledValues(startTime);
+      outgoingFader.gain.cancelScheduledValues(0);
+      incomingFader.gain.cancelScheduledValues(0);
 
-      outgoingFader.gain.setValueCurveAtTime(outgoingCurve, startTime, duration);
-      incomingFader.gain.setValueCurveAtTime(incomingCurve, startTime, duration);
+      const initial = this.evaluateCrossfadeCurve(0, this.config.crossfadeCurve);
+      outgoingFader.gain.setValueAtTime(initial.gainA, startTime);
+      incomingFader.gain.setValueAtTime(initial.gainB, startTime);
+
+      // Multi-point piecewise linear ramp provides precise curve shape
+      // without locking the AudioParam with an un-cancellable curve event
+      const samplePoints = 32;
+      for (let i = 1; i <= samplePoints; i++) {
+        const progress = i / samplePoints;
+        const pointTime = startTime + progress * duration;
+        const { gainA, gainB } = this.evaluateCrossfadeCurve(progress, this.config.crossfadeCurve);
+        outgoingFader.gain.linearRampToValueAtTime(gainA, pointTime);
+        incomingFader.gain.linearRampToValueAtTime(gainB, pointTime);
+      }
     } catch {
       // Fallback linear ramp if curve fails
-      outgoingFader.gain.linearRampToValueAtTime(0, startTime + duration);
-      incomingFader.gain.linearRampToValueAtTime(1, startTime + duration);
+      try {
+        outgoingFader.gain.cancelScheduledValues(0);
+        incomingFader.gain.cancelScheduledValues(0);
+        outgoingFader.gain.setValueAtTime(1.0, startTime);
+        incomingFader.gain.setValueAtTime(0.0, startTime);
+        outgoingFader.gain.linearRampToValueAtTime(0, startTime + duration);
+        incomingFader.gain.linearRampToValueAtTime(1, startTime + duration);
+      } catch {
+        // Safe fallback
+      }
     }
   }
 
@@ -1084,9 +1093,16 @@ export class AutomixEngine {
     // Stop outgoing deck
     audioEngine.stop(outgoingDeckId);
 
-    // Reset outgoing deck fader and effects
+    // Reset outgoing deck fader and effects safely
     const outgoingFader = outgoingDeckId === 'A' ? audioEngine.deckA.faderGain : audioEngine.deckB.faderGain;
-    outgoingFader.gain.value = 1.0;
+    const ctx = this.getAudioContext();
+    const now = ctx.currentTime;
+    try {
+      outgoingFader.gain.cancelScheduledValues(0);
+      outgoingFader.gain.setValueAtTime(1.0, now);
+    } catch {
+      outgoingFader.gain.value = 1.0;
+    }
 
     // Reset EQ and Effects on finished deck
     audioEngine.setEq(outgoingDeckId, 0, 0, 0);
@@ -1161,9 +1177,20 @@ export class AutomixEngine {
     // Stop incoming deck
     audioEngine.stop(this.standbyDeckId);
 
-    // Reset faders
-    audioEngine.deckA.faderGain.gain.value = this.activeDeckId === 'A' ? 1.0 : 0.0;
-    audioEngine.deckB.faderGain.gain.value = this.activeDeckId === 'B' ? 1.0 : 0.0;
+    // Reset faders safely
+    const ctx = this.getAudioContext();
+    const now = ctx.currentTime;
+    const gainA = this.activeDeckId === 'A' ? 1.0 : 0.0;
+    const gainB = this.activeDeckId === 'B' ? 1.0 : 0.0;
+    try {
+      audioEngine.deckA.faderGain.gain.cancelScheduledValues(0);
+      audioEngine.deckB.faderGain.gain.cancelScheduledValues(0);
+      audioEngine.deckA.faderGain.gain.setValueAtTime(gainA, now);
+      audioEngine.deckB.faderGain.gain.setValueAtTime(gainB, now);
+    } catch {
+      audioEngine.deckA.faderGain.gain.value = gainA;
+      audioEngine.deckB.faderGain.gain.value = gainB;
+    }
     audioEngine.resetEffects('A');
     audioEngine.resetEffects('B');
 
