@@ -897,62 +897,64 @@ export default function App() {
   );
 
   return (
-    <div className="h-screen w-screen bg-[#07090e] text-slate-100 flex flex-col overflow-hidden select-none font-sans">
-      {/* 1. Title Bar (Header Branding, Workspace Mode Selector, Stereo Master Meter, MIDI Status) */}
-      <TitleBar
-        latencyMs={latencyStats.latencyMs}
-        sampleRate={latencyStats.sampleRate}
-        masterVolume={masterVolume}
-        onMasterVolumeChange={setMasterVolume}
-        workspaceMode={workspaceMode}
-        onSelectWorkspaceMode={handleSelectWorkspaceMode}
-        masterVu={masterVu}
-        isAutomixActive={
-          workspaceMode === 'automix' ||
-          automixHook.state === 'MIXING' ||
-          automixHook.state === 'PLAYING'
-        }
-        onStopAutomix={handleStopAutomix}
-        onOpenMidiModal={() => setIsMidiModalOpen(true)}
-        midiDeviceCount={midi.devices.length}
-        isMidiConnected={midi.isEnabled}
-      />
+    <div className="app-shell min-h-[100dvh] h-[100dvh] w-screen bg-[#07090e] text-slate-100 select-none font-sans">
+      {/* 1. REGION 1: HEADER (Title Bar, Workspace Mode Selector, Notices, Master Waveform Canvas) */}
+      <header className="shrink-0 flex flex-col w-full z-20">
+        <TitleBar
+          latencyMs={latencyStats.latencyMs}
+          sampleRate={latencyStats.sampleRate}
+          masterVolume={masterVolume}
+          onMasterVolumeChange={setMasterVolume}
+          workspaceMode={workspaceMode}
+          onSelectWorkspaceMode={handleSelectWorkspaceMode}
+          masterVu={masterVu}
+          isAutomixActive={
+            workspaceMode === 'automix' ||
+            automixHook.state === 'MIXING' ||
+            automixHook.state === 'PLAYING'
+          }
+          onStopAutomix={handleStopAutomix}
+          onOpenMidiModal={() => setIsMidiModalOpen(true)}
+          midiDeviceCount={midi.devices.length}
+          isMidiConnected={midi.isEnabled}
+        />
 
-      {/* Inline Notice Banner */}
-      {automixNotice && (
-        <div
-          id="automix-inline-notice"
-          className="bg-amber-950/90 border-b border-amber-500/70 px-4 py-2 text-xs font-mono text-amber-200 flex items-center justify-between shadow-md shrink-0"
-          role="alert"
-        >
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>{automixNotice}</span>
-          </div>
-          <button
-            onClick={() => setAutomixNotice(null)}
-            className="text-amber-400 hover:text-amber-100 p-0.5 rounded cursor-pointer transition-colors"
-            title="Dismiss notice"
-            aria-label="Dismiss notice"
+        {/* Inline Notice Banner */}
+        {automixNotice && (
+          <div
+            id="automix-inline-notice"
+            className="bg-amber-950/90 border-b border-amber-500/70 px-4 py-2 text-xs font-mono text-amber-200 flex items-center justify-between shadow-md shrink-0"
+            role="alert"
           >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>{automixNotice}</span>
+            </div>
+            <button
+              onClick={() => setAutomixNotice(null)}
+              className="text-amber-400 hover:text-amber-100 p-0.5 rounded cursor-pointer transition-colors"
+              title="Dismiss notice"
+              aria-label="Dismiss notice"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
-      {/* 2. Master Waveforms (Stacked Real-Time Dual Running Waveform Canvas, Collapsible) */}
-      <WaveformDisplay
-        deckA={deckA}
-        deckB={deckB}
-        automix={automix}
-        onSeekDeckA={(t) => audioEngine.seek('A', t)}
-        onSeekDeckB={(t) => audioEngine.seek('B', t)}
-        isVisible={isWaveformVisible}
-        onToggleVisible={() => setIsWaveformVisible((prev) => !prev)}
-      />
+        {/* 2. Master Waveforms (Stacked Real-Time Dual Running Waveform Canvas, Collapsible) */}
+        <WaveformDisplay
+          deckA={deckA}
+          deckB={deckB}
+          automix={automix}
+          onSeekDeckA={(t) => audioEngine.seek('A', t)}
+          onSeekDeckB={(t) => audioEngine.seek('B', t)}
+          isVisible={isWaveformVisible}
+          onToggleVisible={() => setIsWaveformVisible((prev) => !prev)}
+        />
+      </header>
 
-      {/* 3. Main Workstation Body: Dynamic by Workspace Mode */}
-      <div className="flex-1 flex flex-col overflow-y-auto p-2 gap-2 min-h-0">
+      {/* 2. REGION 2: DECK & MIXER WORKSPACE (Controlled Desktop Height, Safe Stacking) */}
+      <div className="workspace-region min-h-0 min-w-0 p-2 pb-1 flex flex-col overflow-y-auto">
         {isLibraryMaximized ? (
           /* Compact Mini Bar when Library is Maximized */
           <div className="bg-[#0b0e14] border border-slate-800 rounded-md px-3 py-1.5 flex items-center justify-between text-xs shrink-0 font-mono text-slate-300">
@@ -1243,8 +1245,10 @@ export default function App() {
             />
           </div>
         )}
+      </div>
 
-        {/* 4. Integrated Library Manager, Hard Drive Navigator & Embedded Automix Live Control */}
+      {/* 3. REGION 3: LIBRARY (Guaranteed Minimum Usable Height >= 260px, Dynamic 1fr Growth) */}
+      <div className="library-region min-h-[260px] min-w-0 p-2 pt-1 overflow-hidden flex flex-col">
         <LibraryManager
           tracks={tracks}
           playlists={playlists}

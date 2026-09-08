@@ -388,37 +388,76 @@ export const MixerSection: React.FC<MixerSectionProps> = ({
         </button>
 
         {/* Channel Level Fader & Segmented VU Meter */}
-        <div className="flex items-center gap-2 h-24 pt-1 w-full justify-center">
-          {/* LED VU Meter */}
-          <div 
-            className="flex flex-col gap-0.5 h-20 w-1.5 justify-end"
-            role="meter"
-            aria-label={`Channel ${channelNumber} Level`}
-            aria-valuenow={Math.round(deck.volume * 100)}
-          >
-            {[...Array(8)].map((_, i) => (
-              <div
-                key={i}
-                className={`w-full h-2 rounded-xs transition-opacity ${
-                  i > 5 ? 'bg-red-500' : i > 4 ? 'bg-amber-400' : colors.text.replace('text-', 'bg-')
-                } ${deck.isPlaying && deck.volume > (7 - i) * 0.12 ? 'opacity-100' : 'opacity-20'}`}
-              />
-            ))}
+        <div className="mixer-channel__level w-full flex flex-col items-center gap-1 pt-1.5 border-t border-slate-800/80">
+          <div className="w-full flex items-center justify-between text-[8px] text-slate-400 font-bold px-0.5">
+            <label htmlFor={`mixer-volume-${deckId.toLowerCase()}`}>LEVEL</label>
+            <output
+              htmlFor={`mixer-volume-${deckId.toLowerCase()}`}
+              className={`font-mono text-[8px] font-bold ${colors.text}`}
+            >
+              {Math.round(deck.volume * 100)}%
+            </output>
           </div>
 
-          {/* Vertical Channel Volume Fader */}
-          <input
-            id={`mixer-volume-${deckId.toLowerCase()}`}
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            value={deck.volume}
-            onChange={(e) => onVolumeChange(deckId, parseFloat(e.target.value))}
-            className={`pitch-slider w-20 -rotate-90 bg-slate-800 h-1.5 rounded cursor-pointer ${colors.accent} focus-visible:ring-1 focus-visible:ring-cyan-400`}
-            aria-label={`Channel ${channelNumber} Volume`}
-            title={`Channel ${channelNumber} Volume: ${Math.round(deck.volume * 100)}%`}
-          />
+          <div className="flex items-center justify-center gap-1.5 w-full my-0.5">
+            {/* LED VU Meter */}
+            <div 
+              className="flex flex-col gap-0.5 h-32 w-1.5 justify-end bg-slate-950 p-0.5 rounded border border-slate-800/60 shrink-0"
+              role="meter"
+              aria-label={`Channel ${channelNumber} Level`}
+              aria-valuenow={Math.round(deck.volume * 100)}
+            >
+              {[...Array(10)].map((_, i) => (
+                <div
+                  key={i}
+                  className={`w-full h-2 rounded-xs transition-opacity ${
+                    i > 7 ? 'bg-red-500' : i > 5 ? 'bg-amber-400' : colors.text.replace('text-', 'bg-')
+                  } ${deck.isPlaying && deck.volume > (9 - i) * 0.1 ? 'opacity-100 shadow-[0_0_4px_currentColor]' : 'opacity-20'}`}
+                />
+              ))}
+            </div>
+
+            {/* Fader Scale Ticks */}
+            <div className="flex flex-col justify-between h-28 text-[6px] text-slate-500 font-mono select-none pointer-events-none py-0.5 shrink-0" aria-hidden="true">
+              <span>10</span>
+              <span>7</span>
+              <span>5</span>
+              <span>3</span>
+              <span>0</span>
+            </div>
+
+            {/* Vertical Channel Volume Fader Wrapper */}
+            <div className="mixer-channel__fader-wrap shrink-0">
+              {/* Background Physical Track Slot with Center Groove and Level Fill */}
+              <div className="mixer-channel__fader-track" aria-hidden="true">
+                <div 
+                  className="mixer-channel__fader-fill"
+                  style={{ 
+                    height: `${Math.round(deck.volume * 100)}%`,
+                    backgroundColor: colors.hex,
+                    boxShadow: `0 0 6px ${colors.hex}88`
+                  }}
+                />
+              </div>
+
+              {/* Vertical Channel Volume Range Input */}
+              <input
+                id={`mixer-volume-${deckId.toLowerCase()}`}
+                className="mixer-channel__fader"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                value={deck.volume}
+                onChange={(e) => onVolumeChange(deckId, parseFloat(e.target.value))}
+                aria-label={`Channel ${channelNumber} Deck ${deckId} channel volume`}
+                title={`Channel ${channelNumber} Volume: ${Math.round(deck.volume * 100)}%`}
+                style={{
+                  ['--channel-accent' as any]: colors.hex
+                }}
+              />
+            </div>
+          </div>
         </div>
 
         {/* Crossfader Assign Selector (A / THRU / B) */}

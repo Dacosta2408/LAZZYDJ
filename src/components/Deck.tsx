@@ -710,23 +710,29 @@ export const Deck: React.FC<DeckProps> = ({
           </div>
         </div>
 
-        {/* 3C: Right Pitch Fader & Nudge Console */}
-        <div className="w-full md:w-32 flex flex-col items-center gap-1.5 bg-[#0b0e15] p-2 rounded border border-slate-800/80 shrink-0">
-          <div className="flex items-center justify-between w-full text-[8px] text-slate-400">
+        {/* 3C: Right Pitch & Tempo Console */}
+        <div className="deck-tempo w-full md:w-48 lg:w-52 flex flex-col gap-1.5 bg-[#0b0e15] p-2.5 rounded-lg border border-slate-800/80 shrink-0">
+          <div className="deck-tempo__header flex items-center justify-between w-full text-[9px] text-slate-400 font-bold uppercase tracking-wider">
             <span>TEMPO</span>
-            <span
-              className={`font-bold font-mono ${
-                deck.tempoPitch >= 0 ? 'text-emerald-400' : 'text-rose-400'
+            <output
+              aria-live="polite"
+              className={`font-mono font-bold text-xs ${
+                deck.tempoPitch > 0 ? 'text-emerald-400' : deck.tempoPitch < 0 ? 'text-rose-400' : 'text-slate-300'
               }`}
             >
               {deck.tempoPitch >= 0 ? `+${deck.tempoPitch.toFixed(1)}%` : `${deck.tempoPitch.toFixed(1)}%`}
-            </span>
+            </output>
           </div>
 
-          {/* Vertical Slider with Zero Center Detent */}
-          <div className="relative h-20 flex items-center justify-center">
+          {/* Visible horizontal slider track and thumb with center 0% detent */}
+          <div className="relative w-full flex items-center">
+            <div
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-0.5 h-3 bg-slate-500/70 pointer-events-none z-0"
+              title="Center 0% Detent"
+            />
             <input
-              id={`deck-${deck.deckId.toLowerCase()}-pitch-fader`}
+              id={`deck-${deck.deckId.toLowerCase()}-tempo-slider`}
+              className="deck-tempo__slider relative z-10"
               type="range"
               min="-16"
               max="16"
@@ -734,38 +740,51 @@ export const Deck: React.FC<DeckProps> = ({
               value={deck.tempoPitch}
               onChange={(e) => onPitchChange(parseFloat(e.target.value))}
               onDoubleClick={() => onPitchChange(0)}
-              className="pitch-slider w-20 -rotate-90 bg-slate-800 h-1.5 rounded cursor-pointer"
+              aria-label={`Deck ${deck.deckId} tempo`}
+              title={`Tempo: ${deck.tempoPitch >= 0 ? `+${deck.tempoPitch.toFixed(2)}%` : `${deck.tempoPitch.toFixed(2)}%`} (Double-click to reset)`}
               style={{ accentColor: deckHex }}
-              title="Pitch Fader (+/- 16% range, double-click to reset)"
             />
-            <div className="absolute right-0 top-1/2 -translate-y-1/2 w-1.5 h-0.5 bg-slate-400 pointer-events-none" />
           </div>
 
-          {/* Pitch Bend Nudge Buttons */}
-          <div className="flex items-center gap-1 w-full mt-0.5">
+          <div className="deck-tempo__scale flex items-center justify-between text-[7px] text-slate-500 font-mono px-0.5" aria-hidden="true">
+            <span>-16%</span>
+            <span className="text-slate-400 font-bold">0%</span>
+            <span>+16%</span>
+          </div>
+
+          <div className="deck-tempo__actions flex items-center gap-1 w-full mt-0.5">
             <button
+              type="button"
+              id={`deck-${deck.deckId.toLowerCase()}-tempo-decrease`}
               onClick={() => onPitchNudge(-0.2)}
-              className="flex-1 py-1 bg-slate-900 hover:bg-slate-800 rounded text-[9px] font-black text-slate-300 border border-slate-800 cursor-pointer"
-              title="Pitch Bend Nudge Down (-)"
+              className="flex-1 py-1 bg-slate-900 hover:bg-slate-800 active:bg-slate-700 rounded text-[10px] font-black text-slate-300 border border-slate-800 cursor-pointer transition-colors"
+              title="Nudge Tempo Down (-0.2%)"
+              aria-label={`Deck ${deck.deckId} decrease tempo`}
             >
-              -
+              −
             </button>
             <button
+              type="button"
+              id={`deck-${deck.deckId.toLowerCase()}-keylock-btn`}
               onClick={onKeyLockToggle}
-              className={`px-1.5 py-1 rounded text-[8px] font-black border transition-colors cursor-pointer ${
+              aria-pressed={deck.keyLock}
+              className={`px-2 py-1 rounded text-[8px] font-black border transition-colors cursor-pointer flex items-center justify-center gap-0.5 ${
                 deck.keyLock
-                  ? 'bg-amber-400 text-slate-950 border-amber-300'
-                  : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                  ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.5)]'
+                  : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white hover:border-slate-700'
               }`}
-              title="Key Lock Toggle"
+              title="Toggle Key Lock (Master Tempo Pitch Lock)"
             >
               <Lock className="w-2.5 h-2.5 inline mr-0.5" />
-              LOCK
+              <span>KEY LOCK</span>
             </button>
             <button
+              type="button"
+              id={`deck-${deck.deckId.toLowerCase()}-tempo-increase`}
               onClick={() => onPitchNudge(0.2)}
-              className="flex-1 py-1 bg-slate-900 hover:bg-slate-800 rounded text-[9px] font-black text-slate-300 border border-slate-800 cursor-pointer"
-              title="Pitch Bend Nudge Up (+)"
+              className="flex-1 py-1 bg-slate-900 hover:bg-slate-800 active:bg-slate-700 rounded text-[10px] font-black text-slate-300 border border-slate-800 cursor-pointer transition-colors"
+              title="Nudge Tempo Up (+0.2%)"
+              aria-label={`Deck ${deck.deckId} increase tempo`}
             >
               +
             </button>

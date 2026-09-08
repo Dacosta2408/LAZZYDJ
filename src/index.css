@@ -7,6 +7,15 @@
   .font-mono {
     font-family: 'JetBrains Mono', monospace;
   }
+  /* DJ Range Slider Base - kept in base layer so utility classes can supply track styling */
+  input[type=range] {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+  }
+  input[type=range]:focus {
+    outline: none;
+  }
 }
 
 /* Custom scrollbar for DJ library */
@@ -25,14 +34,214 @@
   background: #334155;
 }
 
-/* DJ Vertical & Horizontal Range Sliders */
-input[type=range] {
+/* ==========================================================================
+   Deck Tempo / Pitch Horizontal Control
+   ========================================================================== */
+
+.deck-tempo {
+  min-width: 0;
+  width: 100%;
+}
+
+.deck-tempo__slider {
+  -webkit-appearance: none;
   appearance: none;
+  display: block;
+  width: 100%;
+  min-width: 120px;
+  height: 26px;
+  min-height: 26px;
+  flex: 1 1 auto;
+  cursor: pointer;
   background: transparent;
 }
 
-input[type=range]:focus {
-  outline: none;
+/* Horizontal Track (WebKit) */
+.deck-tempo__slider::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 8px;
+  cursor: pointer;
+  background: #090c14;
+  border-radius: 4px;
+  border: 1px solid #334155;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+/* Horizontal Track (Firefox) */
+.deck-tempo__slider::-moz-range-track {
+  width: 100%;
+  height: 8px;
+  cursor: pointer;
+  background: #090c14;
+  border-radius: 4px;
+  border: 1px solid #334155;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+/* Horizontal Slider Thumb (WebKit) */
+.deck-tempo__slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 22px;
+  width: 14px;
+  margin-top: -7px; /* (8px track - 22px thumb) / 2 = -7px to center */
+  border-radius: 3px;
+  background: linear-gradient(180deg, #f8fafc 0%, #cbd5e1 50%, #475569 100%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  cursor: ew-resize;
+  transition: box-shadow 0.15s ease;
+}
+
+/* Horizontal Slider Thumb (Firefox) */
+.deck-tempo__slider::-moz-range-thumb {
+  height: 22px;
+  width: 14px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #f8fafc 0%, #cbd5e1 50%, #475569 100%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  cursor: ew-resize;
+}
+
+.deck-tempo__slider:focus-visible {
+  outline: 2px solid var(--deck-accent, #00d2ff);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.deck-tempo__slider:hover::-webkit-slider-thumb {
+  box-shadow: 0 0 10px var(--deck-accent-glow, rgba(0, 210, 255, 0.5)), 0 2px 6px rgba(0, 0, 0, 0.8);
+}
+
+/* ==========================================================================
+   Mixer Channel Level Vertical Fader
+   ========================================================================== */
+
+.mixer-channel {
+  min-width: 80px;
+  min-height: 0;
+}
+
+.mixer-channel__level {
+  min-width: 48px;
+  min-height: 140px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.mixer-channel__fader-wrap {
+  position: relative;
+  width: 36px;
+  height: 130px;
+  min-width: 36px;
+  min-height: 130px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+
+/* Physical recessed fader track slot */
+.mixer-channel__fader-track {
+  position: absolute;
+  width: 6px;
+  height: 114px;
+  background: #080a10;
+  border: 1px solid #1e293b;
+  border-radius: 3px;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.05);
+  pointer-events: none;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.mixer-channel__fader-fill {
+  width: 100%;
+  border-radius: 2px;
+  pointer-events: none;
+  transition: height 0.05s linear;
+}
+
+/* Horizontal input rotated -90deg inside 36x130px wrapper */
+.mixer-channel__fader {
+  -webkit-appearance: none;
+  appearance: none;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 114px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  transform-origin: center center;
+  background: transparent;
+  cursor: pointer;
+  z-index: 10;
+}
+
+.mixer-channel__fader::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 36px;
+  background: transparent;
+  border: none;
+}
+
+.mixer-channel__fader::-moz-range-track {
+  width: 100%;
+  height: 36px;
+  background: transparent;
+  border: none;
+}
+
+/* Fader Cap: 16px wide along track, 30px tall perpendicular -> becomes 30px wide, 16px tall after -90deg rotation */
+.mixer-channel__fader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 30px;
+  margin-top: 3px; /* (36px track - 30px thumb) / 2 = 3px */
+  border-radius: 2px;
+  background: linear-gradient(180deg, #f1f5f9 0%, #cbd5e1 45%, #94a3b8 50%, #475569 55%, #334155 100%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  cursor: ns-resize;
+  transition: filter 0.15s ease;
+}
+
+.mixer-channel__fader::-moz-range-thumb {
+  width: 16px;
+  height: 30px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #f1f5f9 0%, #cbd5e1 45%, #94a3b8 50%, #475569 55%, #334155 100%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  cursor: ns-resize;
+}
+
+.mixer-channel__fader:focus-visible {
+  outline: 2px solid var(--channel-accent, #00d2ff);
+  outline-offset: 2px;
+}
+
+.mixer-channel__fader:hover::-webkit-slider-thumb {
+  filter: brightness(1.15);
+}
+
+/* Generic horizontal range track styling fallback for EQ and filters */
+input[type=range].h-1\.5::-webkit-slider-runnable-track {
+  height: 6px;
+  background: #1e293b;
+  border-radius: 9999px;
+}
+input[type=range].h-1\.5::-moz-range-track {
+  height: 6px;
+  background: #1e293b;
+  border-radius: 9999px;
 }
 
 /* Crossfader thumb */
@@ -188,5 +397,54 @@ input[type=range]:focus {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ==========================================================================
+   LAZZYDJ Shell & 3-Region Layout System
+   ========================================================================== */
+
+.app-shell {
+  min-height: 100dvh;
+  height: 100dvh;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, auto) minmax(260px, 1fr);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.workspace-region {
+  min-height: 0;
+  min-width: 0;
+  max-height: 58vh;
+  overflow-y: auto;
+}
+
+@media (min-width: 1536px) {
+  .workspace-region {
+    max-height: 56vh;
+  }
+}
+
+.library-region {
+  min-height: 260px;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.library-manager {
+  height: 100%;
+  min-height: 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.library-main-content {
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
 }
 

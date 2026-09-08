@@ -87,6 +87,7 @@ export interface LibraryManagerProps {
   // Maximize / Compact view
   isLibraryMaximized?: boolean;
   onToggleLibraryMaximize?: () => void;
+  className?: string;
 }
 
 type SortField = 'index' | 'title' | 'artist' | 'bpm' | 'key' | 'duration' | 'rating' | 'genre' | 'year';
@@ -144,6 +145,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   activePlayingTrack,
   isLibraryMaximized = false,
   onToggleLibraryMaximize,
+  className: customClassName,
 }) => {
   // Navigation View: 'crates' (default table), 'prepare', 'history', 'files'
   const [activeView, setActiveView] = useState<'crates' | 'prepare' | 'history' | 'files'>('crates');
@@ -493,7 +495,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   };
 
   // Total playing time in crate
-  const totalDurationSecs = filteredAndSortedTracks.reduce((acc, t) => acc + t.duration, 0);
+  const totalDurationSecs = filteredAndSortedTracks.reduce((acc, t) => acc + (t.duration || 0), 0);
   const totalHours = Math.floor(totalDurationSecs / 3600);
   const totalMins = Math.floor((totalDurationSecs % 3600) / 60);
 
@@ -526,9 +528,9 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`flex-1 min-h-0 bg-[#0a0c10] border ${
+      className={`library-manager h-full min-h-[260px] flex-1 min-w-0 bg-[#0a0c10] border ${
         isDraggingOver ? 'border-cyan-400 bg-cyan-950/20' : 'border-slate-800'
-      } rounded-lg p-2 flex flex-col gap-1.5 overflow-hidden transition-colors font-mono select-none`}
+      } rounded-lg p-2 flex flex-col gap-1.5 overflow-hidden transition-colors font-mono select-none ${customClassName || ''}`}
     >
       {/* Hidden File Inputs */}
       <input
@@ -917,7 +919,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
       {/* ========================================================================= */}
       {/* 2. MAIN WORKSPACE: SERATO CRATE TREE + ACTIVE VIEW PANE + UTILITY PANEL   */}
       {/* ========================================================================= */}
-      <div className="flex-1 flex flex-col md:flex-row gap-1.5 min-h-0 overflow-hidden">
+      <div className="library-main-content flex-1 flex flex-col md:flex-row gap-1.5 min-h-0 overflow-hidden">
         {/* Left: Serato Crate Tree Navigation (Collapsible) */}
         {isCratesVisible && (
           <div className="w-full md:w-52 shrink-0 flex flex-col min-h-0 overflow-hidden">
