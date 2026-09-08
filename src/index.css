@@ -39,8 +39,22 @@
    ========================================================================== */
 
 .deck-tempo {
-  min-width: 0;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+@media (min-width: 768px) {
+  .deck-tempo {
+    width: 13rem;
+    min-width: 13rem;
+    max-width: 13rem;
+    flex: 0 0 13rem;
+  }
 }
 
 .deck-tempo__slider {
@@ -48,10 +62,11 @@
   appearance: none;
   display: block;
   width: 100%;
-  min-width: 120px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   height: 26px;
   min-height: 26px;
-  flex: 1 1 auto;
   cursor: pointer;
   background: transparent;
 }
@@ -404,30 +419,40 @@ input[type=range].h-1\.5::-moz-range-track {
    ========================================================================== */
 
 .app-shell {
-  min-height: 100dvh;
   height: 100dvh;
+  min-height: 0;
   min-width: 0;
   display: grid;
-  grid-template-rows: auto minmax(0, auto) minmax(260px, 1fr);
-  overflow-y: auto;
-  overflow-x: hidden;
+  grid-template-rows:
+    auto
+    minmax(340px, 52dvh)
+    minmax(320px, 1fr);
+  overflow: hidden;
+}
+
+/* Fallback for short viewport heights or high browser zoom (125%, 150%) so library remains fully reachable */
+@media (max-height: 800px) {
+  .app-shell {
+    height: auto;
+    min-height: 100dvh;
+    grid-template-rows:
+      auto
+      minmax(320px, auto)
+      minmax(340px, 1fr);
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
 }
 
 .workspace-region {
   min-height: 0;
   min-width: 0;
-  max-height: 58vh;
-  overflow-y: auto;
-}
-
-@media (min-width: 1536px) {
-  .workspace-region {
-    max-height: 56vh;
-  }
+  max-height: none;
+  overflow: auto;
 }
 
 .library-region {
-  min-height: 260px;
+  min-height: 320px;
   min-width: 0;
   overflow: hidden;
   display: flex;
@@ -436,7 +461,7 @@ input[type=range].h-1\.5::-moz-range-track {
 
 .library-manager {
   height: 100%;
-  min-height: 260px;
+  min-height: 0;
   min-width: 0;
   display: flex;
   flex-direction: column;

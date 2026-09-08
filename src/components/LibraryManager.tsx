@@ -528,7 +528,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`library-manager h-full min-h-[260px] flex-1 min-w-0 bg-[#0a0c10] border ${
+      className={`library-manager h-full min-h-0 flex-1 min-w-0 bg-[#0a0c10] border ${
         isDraggingOver ? 'border-cyan-400 bg-cyan-950/20' : 'border-slate-800'
       } rounded-lg p-2 flex flex-col gap-1.5 overflow-hidden transition-colors font-mono select-none ${customClassName || ''}`}
     >

@@ -711,7 +711,7 @@ export const Deck: React.FC<DeckProps> = ({
         </div>
 
         {/* 3C: Right Pitch & Tempo Console */}
-        <div className="deck-tempo w-full md:w-48 lg:w-52 flex flex-col gap-1.5 bg-[#0b0e15] p-2.5 rounded-lg border border-slate-800/80 shrink-0">
+        <div className="deck-tempo flex flex-col gap-1.5 bg-[#0b0e15] p-2.5 rounded-lg border border-slate-800/80 shrink-0">
           <div className="deck-tempo__header flex items-center justify-between w-full text-[9px] text-slate-400 font-bold uppercase tracking-wider">
             <span>TEMPO</span>
             <output

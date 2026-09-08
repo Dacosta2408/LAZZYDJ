@@ -897,7 +897,7 @@ export default function App() {
   );
 
   return (
-    <div className="app-shell min-h-[100dvh] h-[100dvh] w-screen bg-[#07090e] text-slate-100 select-none font-sans">
+    <div className="app-shell w-screen bg-[#07090e] text-slate-100 select-none font-sans">
       {/* 1. REGION 1: HEADER (Title Bar, Workspace Mode Selector, Notices, Master Waveform Canvas) */}
       <header className="shrink-0 flex flex-col w-full z-20">
         <TitleBar
@@ -954,7 +954,7 @@ export default function App() {
       </header>
 
       {/* 2. REGION 2: DECK & MIXER WORKSPACE (Controlled Desktop Height, Safe Stacking) */}
-      <div className="workspace-region min-h-0 min-w-0 p-2 pb-1 flex flex-col overflow-y-auto">
+      <div className="workspace-region min-h-0 min-w-0 p-2 pb-1 flex flex-col">
         {isLibraryMaximized ? (
           /* Compact Mini Bar when Library is Maximized */
           <div className="bg-[#0b0e14] border border-slate-800 rounded-md px-3 py-1.5 flex items-center justify-between text-xs shrink-0 font-mono text-slate-300">
@@ -1247,8 +1247,8 @@ export default function App() {
         )}
       </div>
 
-      {/* 3. REGION 3: LIBRARY (Guaranteed Minimum Usable Height >= 260px, Dynamic 1fr Growth) */}
-      <div className="library-region min-h-[260px] min-w-0 p-2 pt-1 overflow-hidden flex flex-col">
+      {/* 3. REGION 3: LIBRARY (Guaranteed Minimum Usable Height >= 320px, Dynamic 1fr Growth) */}
+      <div className="library-region min-w-0 p-2 pt-1 overflow-hidden flex flex-col">
         <LibraryManager
           tracks={tracks}
           playlists={playlists}
