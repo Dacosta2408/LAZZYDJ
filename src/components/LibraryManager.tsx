@@ -528,7 +528,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`library-manager h-full min-h-0 flex-1 min-w-0 bg-[#0a0c10] border ${
+      className={`library-manager flex-1 min-h-0 min-w-0 bg-[#0a0c10] border ${
         isDraggingOver ? 'border-cyan-400 bg-cyan-950/20' : 'border-slate-800'
       } rounded-lg p-2 flex flex-col gap-1.5 overflow-hidden transition-colors font-mono select-none ${customClassName || ''}`}
     >
@@ -1099,7 +1099,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
             {/* Table Rows Body - Primary Scroll Owner */}
             <div
               id="track-table-scroll-container"
-              className={`flex-1 overflow-y-auto divide-y divide-slate-800/40 min-h-0 ${
+              className={`library-track-list-scroll flex-1 overflow-y-auto divide-y divide-slate-800/40 min-h-0 ${
                 fontSizeMode === 'sm'
                   ? 'text-[11px]'
                   : fontSizeMode === 'lg'

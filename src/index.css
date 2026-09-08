@@ -426,32 +426,26 @@ input[type=range].h-1\.5::-moz-range-track {
 .app-shell {
   min-height: 100dvh;
   min-width: 0;
-  display: grid;
-  grid-template-rows:
-    auto
-    minmax(400px, 48dvh)
-    minmax(360px, 1fr);
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
   overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .app-shell--library-maximized {
-  grid-template-rows:
-    auto
-    auto
-    1fr;
+  /* Inherits flex column, library-region naturally expands to fill the viewport */
 }
 
 .workspace-region {
+  flex: 0 0 auto;
   min-height: 0;
   min-width: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: visible;
 }
 
 .library-region {
-  flex: 1 1 auto;
-  min-height: 360px;
+  flex: 1 0 auto;
+  min-height: 420px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -474,9 +468,26 @@ input[type=range].h-1\.5::-moz-range-track {
   overflow: hidden;
 }
 
+.library-track-list-scroll {
+  flex: 1 1 auto;
+  min-height: 180px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.library-crates-scroll {
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 #track-table-scroll-container {
   min-height: 0;
   min-width: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
