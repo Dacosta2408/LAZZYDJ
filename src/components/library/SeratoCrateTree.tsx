@@ -61,7 +61,7 @@ export const SeratoCrateTree: React.FC<SeratoCrateTreeProps> = ({
   };
 
   return (
-    <div className="w-full md:w-52 bg-[#090b10] rounded-md border border-slate-800/90 flex flex-col font-mono text-xs select-none shrink-0 overflow-hidden">
+    <div className="w-full md:w-52 bg-[#090b10] rounded-md border border-slate-800/90 flex flex-col font-mono text-xs select-none shrink-0 overflow-hidden min-h-0">
       {/* Folder Navigation Title */}
       <div className="px-2.5 py-1.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-[10px] text-slate-400 font-bold uppercase tracking-wider">
         <span>FOLDERS & CRATES</span>
@@ -198,7 +198,7 @@ export const SeratoCrateTree: React.FC<SeratoCrateTreeProps> = ({
       )}
 
       {/* Playlists & Subcrates Section */}
-      <div className="flex-1 overflow-y-auto p-1 flex flex-col gap-0.5">
+      <div className="flex-1 min-h-0 overflow-y-auto p-1 flex flex-col gap-0.5">
         <div 
           onClick={() => setIsPlaylistsExpanded(!isPlaylistsExpanded)}
           className="px-2 pt-1 pb-0.5 text-[9px] text-slate-500 font-bold uppercase tracking-wider flex items-center justify-between cursor-pointer hover:text-slate-300"

@@ -7,9 +7,10 @@ interface SeratoPreparePaneProps {
   prepareTracks: Track[];
   onRemoveFromPrepare: (trackId: string) => void;
   onClearPrepare: () => void;
-  onLoadTrackToDeck: (deckId: 'A' | 'B', track: Track) => void;
+  onLoadTrackToDeck: (deckId: 'A' | 'B' | 'C' | 'D', track: Track) => void;
   deckACamelotKey: string;
   deckBCamelotKey: string;
+  isFourDeck?: boolean;
 }
 
 export const SeratoPreparePane: React.FC<SeratoPreparePaneProps> = ({
@@ -19,6 +20,7 @@ export const SeratoPreparePane: React.FC<SeratoPreparePaneProps> = ({
   onLoadTrackToDeck,
   deckACamelotKey,
   deckBCamelotKey,
+  isFourDeck = false,
 }) => {
   const totalSeconds = prepareTracks.reduce((acc, t) => acc + t.duration, 0);
   const totalMinutes = Math.floor(totalSeconds / 60);
@@ -109,17 +111,35 @@ export const SeratoPreparePane: React.FC<SeratoPreparePaneProps> = ({
                 <button
                   onClick={() => onLoadTrackToDeck('A', track)}
                   className="px-2 py-0.5 rounded bg-slate-900 hover:bg-cyan-500 hover:text-slate-950 text-cyan-400 border border-cyan-800 text-[10px] font-bold transition-colors"
-                  title={`Load to Deck 1 (A)`}
+                  title="Load to Deck 1 (A)"
                 >
-                  LOAD 1
+                  1
                 </button>
                 <button
                   onClick={() => onLoadTrackToDeck('B', track)}
                   className="px-2 py-0.5 rounded bg-slate-900 hover:bg-orange-500 hover:text-slate-950 text-orange-400 border border-orange-800 text-[10px] font-bold transition-colors"
-                  title={`Load to Deck 2 (B)`}
+                  title="Load to Deck 2 (B)"
                 >
-                  LOAD 2
+                  2
                 </button>
+                {isFourDeck && (
+                  <>
+                    <button
+                      onClick={() => onLoadTrackToDeck('C', track)}
+                      className="px-2 py-0.5 rounded bg-slate-900 hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 border border-emerald-800 text-[10px] font-bold transition-colors"
+                      title="Load to Deck 3 (C)"
+                    >
+                      3
+                    </button>
+                    <button
+                      onClick={() => onLoadTrackToDeck('D', track)}
+                      className="px-2 py-0.5 rounded bg-slate-900 hover:bg-purple-500 hover:text-slate-950 text-purple-400 border border-purple-800 text-[10px] font-bold transition-colors"
+                      title="Load to Deck 4 (D)"
+                    >
+                      4
+                    </button>
+                  </>
+                )}
                 <button
                   onClick={() => onRemoveFromPrepare(track.id)}
                   className="p-1 text-slate-500 hover:text-rose-400 hover:bg-slate-800 rounded transition-colors"

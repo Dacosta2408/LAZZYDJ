@@ -1,6 +1,6 @@
-import React, { useState, useRef, useMemo, useEffect } from 'react';
+import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
 import { Track, Playlist } from '../types';
-import { evaluateHarmonicMix, CAMELOT_MAP } from '../audio/analyzer';
+import { evaluateHarmonicMix } from '../audio/analyzer';
 import { audioEngine } from '../audio/audioEngine';
 import { SeratoCrateTree } from './library/SeratoCrateTree';
 import { SeratoPreparePane } from './library/SeratoPreparePane';
@@ -25,17 +25,24 @@ import {
   Music, 
   Headphones, 
   Volume2, 
-  Square, 
   Star, 
   ChevronUp, 
   ChevronDown, 
   Activity, 
   HardDrive, 
-  CheckCircle2, 
   X,
-  Filter,
   SlidersHorizontal,
-  Radio
+  Radio,
+  Zap,
+  Maximize2,
+  Minimize2,
+  Play,
+  Shuffle,
+  Trash2,
+  Info,
+  ListMusic,
+  History,
+  CheckCircle2
 } from 'lucide-react';
 
 export interface LibraryManagerProps {
@@ -45,7 +52,7 @@ export interface LibraryManagerProps {
   onSelectPlaylist: (id: string) => void;
   onCreatePlaylist: (name: string, isSmart?: boolean) => void;
   onDeletePlaylist: (id: string) => void;
-  onLoadTrackToDeck: (deckId: 'A' | 'B', track: Track) => void;
+  onLoadTrackToDeck: (deckId: 'A' | 'B' | 'C' | 'D', track: Track) => void;
   onAddTracksFromFiles: (files: FileList | File[]) => Promise<void>;
   deckACamelotKey: string;
   deckBCamelotKey: string;
@@ -62,14 +69,30 @@ export interface LibraryManagerProps {
   onMiniPause?: () => void;
   onMiniResume?: () => void;
   onMiniSkip?: () => void;
+  onMiniStop?: () => void;
   onMiniTransitionModeChange?: (mode: MiniTransitionMode) => void;
   showAutomixControl?: boolean;
   onToggleAutomixControl?: () => void;
+  isFourDeck?: boolean;
+  // Automix Queue & Integration Props
+  automixQueue?: Track[];
+  onEnqueueAutomix?: (track: Track) => void;
+  onEnqueueNextAutomix?: (track: Track) => void;
+  onRemoveFromAutomixQueue?: (trackId: string) => void;
+  onReorderAutomixQueue?: (newQueue: Track[]) => void;
+  onClearAutomixQueue?: () => void;
+  onShuffleAutomixQueue?: () => void;
+  onStartAutomix?: () => void;
+  activePlayingTrack?: Track | null;
+  // Maximize / Compact view
+  isLibraryMaximized?: boolean;
+  onToggleLibraryMaximize?: () => void;
 }
 
 type SortField = 'index' | 'title' | 'artist' | 'bpm' | 'key' | 'duration' | 'rating' | 'genre' | 'year';
 type SortDirection = 'asc' | 'desc';
 type SearchScope = 'all' | 'title' | 'artist' | 'bpm' | 'key' | 'genre' | 'comment';
+type UtilityPanelType = 'none' | 'queue' | 'prepare' | 'history' | 'coverflow' | 'sampler' | 'detail';
 
 const SERATO_COLORS = [
   { name: 'Cyan', color: '#06b6d4' },
@@ -105,12 +128,31 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   onMiniPause,
   onMiniResume,
   onMiniSkip,
+  onMiniStop,
   onMiniTransitionModeChange,
   showAutomixControl,
   onToggleAutomixControl,
+  isFourDeck = false,
+  automixQueue = [],
+  onEnqueueAutomix,
+  onEnqueueNextAutomix,
+  onRemoveFromAutomixQueue,
+  onReorderAutomixQueue,
+  onClearAutomixQueue,
+  onShuffleAutomixQueue,
+  onStartAutomix,
+  activePlayingTrack,
+  isLibraryMaximized = false,
+  onToggleLibraryMaximize,
 }) => {
   // Navigation View: 'crates' (default table), 'prepare', 'history', 'files'
   const [activeView, setActiveView] = useState<'crates' | 'prepare' | 'history' | 'files'>('crates');
+
+  // Left Crate Tree Toggle
+  const [isCratesVisible, setIsCratesVisible] = useState<boolean>(true);
+
+  // Right Utility Panel: Single-panel active state (collapsible)
+  const [activeUtilityPanel, setActiveUtilityPanel] = useState<UtilityPanelType>('none');
 
   // Search & Filtering
   const [searchQuery, setSearchQuery] = useState('');
@@ -122,12 +164,10 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   const [sortField, setSortField] = useState<SortField>('index');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
 
-  // Font size scaler (Serato A- / A+)
+  // Font size scaler (Serato A- / A / A+)
   const [fontSizeMode, setFontSizeMode] = useState<'sm' | 'md' | 'lg'>('md');
 
-  // CoverFlow & Sampler Panels visibility (VirtualDJ Layout)
-  const [showCoverFlow, setShowCoverFlow] = useState<boolean>(true);
-  const [showSampler, setShowSampler] = useState<boolean>(true);
+  // Embedded Automix ribbon visibility
   const [showAutomixInternal, setShowAutomixInternal] = useState<boolean>(false);
   const isAutomixVisible = showAutomixControl !== undefined ? showAutomixControl : showAutomixInternal;
 
@@ -146,7 +186,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
   const [playedTrackIds, setPlayedTrackIds] = useState<Set<string>>(new Set());
 
-  // Analyze Files feature (iconic Serato DJ feature)
+  // Analyze Files feature
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzeProgress, setAnalyzeProgress] = useState(0);
   const [analyzedCount, setAnalyzedCount] = useState(0);
@@ -156,6 +196,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   const [syncSuccessMsg, setSyncSuccessMsg] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [isLoadingFiles, setIsLoadingFiles] = useState(false);
+  const [enqueuedFeedbackId, setEnqueuedFeedbackId] = useState<string | null>(null);
 
   // File input refs
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -221,7 +262,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
       });
     }
 
-    // 2. BPM Match Filter (Deck A or B relative)
+    // 2. BPM Match Filter
     if (bpmMatchFilter === 'deckA_4') {
       result = result.filter((t) => Math.abs(t.bpm - deckABpm) / deckABpm <= 0.04);
     } else if (bpmMatchFilter === 'deckA_8') {
@@ -304,7 +345,12 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
     }
   };
 
-  // Drag & Drop of audio files from local desktop drive
+  // Toggle single right utility panel
+  const toggleUtilityPanel = (panel: UtilityPanelType) => {
+    setActiveUtilityPanel((prev) => (prev === panel ? 'none' : panel));
+  };
+
+  // Drag & Drop of audio files
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDraggingOver(true);
@@ -384,6 +430,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
     if (!prepareTracks.some((t) => t.id === track.id)) {
       setPrepareTracks((prev) => [...prev, track]);
     }
+    // Briefly notify or ensure prepare count is visible
   };
 
   const handleRemoveFromPrepare = (trackId: string) => {
@@ -394,8 +441,22 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
     setPrepareTracks([]);
   };
 
+  // Handle Enqueue to Automix with instant feedback
+  const handleEnqueueTrack = (track: Track, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    if (onEnqueueAutomix) {
+      onEnqueueAutomix(track);
+      setEnqueuedFeedbackId(track.id);
+      setTimeout(() => setEnqueuedFeedbackId(null), 1500);
+      // If no utility panel open, reveal queue for reassurance
+      if (activeUtilityPanel === 'none') {
+        setActiveUtilityPanel('queue');
+      }
+    }
+  };
+
   // Load track to Deck with history logging
-  const handleLoadTrack = (deckId: 'A' | 'B', track: Track) => {
+  const handleLoadTrack = (deckId: 'A' | 'B' | 'C' | 'D', track: Track) => {
     audioEngine.stopPreviewTrack();
     setPreviewTrackId(null);
 
@@ -436,8 +497,28 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   const totalHours = Math.floor(totalDurationSecs / 3600);
   const totalMins = Math.floor((totalDurationSecs % 3600) / 60);
 
-  // Selected track details for status bar
+  // Selected track details for inspector & status bar
   const selectedTrack = tracks.find((t) => t.id === selectedTrackId) || filteredAndSortedTracks[0];
+
+  // Evaluate harmonic compatibility for a given track against the playing track
+  const evaluateTrackCompatibility = useCallback((track: Track) => {
+    if (!activePlayingTrack) return { status: 'UNKNOWN', label: 'Neutral', color: 'text-slate-400' };
+    const evalRes = evaluateHarmonicMix(activePlayingTrack.camelotKey, track.camelotKey);
+    const bpmDiff = Math.abs(track.bpm - activePlayingTrack.bpm);
+    if (evalRes.status === 'PERFECT') {
+      return { status: 'PERFECT', label: 'Perfect Match', color: 'text-emerald-400' };
+    }
+    if (evalRes.status === 'COMPATIBLE') {
+      return { status: 'HARMONIC', label: 'Harmonic Mix', color: 'text-cyan-400' };
+    }
+    if (evalRes.status === 'ENERGY_BOOST') {
+      return { status: 'BOOST', label: '+1 Energy Boost', color: 'text-amber-400' };
+    }
+    if (bpmDiff <= 3) {
+      return { status: 'TEMPO', label: 'Tempo Match', color: 'text-sky-300' };
+    }
+    return { status: 'CLASH', label: 'Key Clash', color: 'text-slate-500' };
+  }, [activePlayingTrack]);
 
   return (
     <div
@@ -445,9 +526,9 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`flex-1 min-h-[420px] bg-[#0a0c10] border ${
+      className={`flex-1 min-h-0 bg-[#0a0c10] border ${
         isDraggingOver ? 'border-cyan-400 bg-cyan-950/20' : 'border-slate-800'
-      } rounded-lg p-2.5 flex flex-col gap-2 overflow-hidden transition-colors font-mono select-none`}
+      } rounded-lg p-2 flex flex-col gap-1.5 overflow-hidden transition-colors font-mono select-none`}
     >
       {/* Hidden File Inputs */}
       <input
@@ -475,27 +556,45 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
       />
 
       {/* ========================================================================= */}
-      {/* 1. SERATO DJ TOP TOOLBAR & UTILITIES STRIP                               */}
+      {/* 1. TOP TOOLBAR & UTILITIES STRIP                                         */}
       {/* ========================================================================= */}
-      <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2 border-b border-slate-800/90 pb-2">
-        {/* Left: View Tabs + Hard Drive Indicator */}
+      <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-1.5 border-b border-slate-800/90 pb-1.5 shrink-0">
+        {/* Left: Crate Drawer Toggle + View Tabs + Drive Indicator */}
         <div className="flex items-center gap-1.5 flex-wrap">
-          {/* View Mode Toggle Buttons (Serato Style) */}
-          <div className="flex items-center bg-slate-900/90 p-0.5 rounded border border-slate-800">
+          {/* Crate Tree Drawer Toggle Button */}
+          <button
+            id="btn-toggle-crates"
+            onClick={() => setIsCratesVisible((prev) => !prev)}
+            className={`px-2.5 py-1 rounded text-xs font-bold transition-colors flex items-center gap-1.5 border cursor-pointer ${
+              isCratesVisible
+                ? 'bg-slate-800 text-cyan-400 border-cyan-500/50'
+                : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white hover:border-slate-700'
+            }`}
+            title="Toggle Serato Crate Tree sidebar"
+          >
+            <Folder className="w-3.5 h-3.5" />
+            <span>CRATES</span>
+          </button>
+
+          {/* View Mode Toggle Buttons */}
+          <div className="flex items-center bg-slate-900/90 p-0.5 rounded border border-slate-800 text-xs">
             <button
               onClick={() => setActiveView('crates')}
-              className={`px-2.5 py-1 rounded text-xs font-bold transition-colors ${
+              className={`px-2 py-0.5 rounded font-bold transition-colors ${
                 activeView === 'crates'
                   ? 'bg-cyan-600 text-slate-950 shadow-sm'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              CRATES
+              ALL SONGS
             </button>
             <button
-              onClick={() => setActiveView('prepare')}
-              className={`px-2.5 py-1 rounded text-xs font-bold transition-colors flex items-center gap-1 ${
-                activeView === 'prepare'
+              onClick={() => {
+                setActiveView('prepare');
+                toggleUtilityPanel('prepare');
+              }}
+              className={`px-2 py-0.5 rounded font-bold transition-colors flex items-center gap-1 ${
+                activeView === 'prepare' || activeUtilityPanel === 'prepare'
                   ? 'bg-amber-500 text-slate-950 shadow-sm'
                   : 'text-slate-400 hover:text-white'
               }`}
@@ -508,9 +607,12 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
               )}
             </button>
             <button
-              onClick={() => setActiveView('history')}
-              className={`px-2.5 py-1 rounded text-xs font-bold transition-colors flex items-center gap-1 ${
-                activeView === 'history'
+              onClick={() => {
+                setActiveView('history');
+                toggleUtilityPanel('history');
+              }}
+              className={`px-2 py-0.5 rounded font-bold transition-colors flex items-center gap-1 ${
+                activeView === 'history' || activeUtilityPanel === 'history'
                   ? 'bg-cyan-600 text-slate-950 shadow-sm'
                   : 'text-slate-400 hover:text-white'
               }`}
@@ -524,7 +626,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
             </button>
             <button
               onClick={() => setActiveView('files')}
-              className={`px-2.5 py-1 rounded text-xs font-bold transition-colors ${
+              className={`px-2 py-0.5 rounded font-bold transition-colors ${
                 activeView === 'files'
                   ? 'bg-sky-600 text-slate-950 shadow-sm'
                   : 'text-slate-400 hover:text-white'
@@ -535,7 +637,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
           </div>
 
           {/* Hard Drive Direct Access Pill */}
-          <div className="hidden sm:flex items-center gap-1.5 px-2 py-1 bg-[#11141c] border border-slate-800 rounded text-[11px] text-slate-400">
+          <div className="hidden 2xl:flex items-center gap-1.5 px-2 py-1 bg-[#11141c] border border-slate-800 rounded text-[11px] text-slate-400">
             <HardDrive className="w-3.5 h-3.5 text-cyan-400" />
             <span className="font-bold text-slate-300">C:\Music\DJ_Collection\</span>
             <span className="text-[9px] text-emerald-400 bg-emerald-950/60 px-1 rounded border border-emerald-800/80">
@@ -545,8 +647,8 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
         </div>
 
         {/* Center: Search Field with Scope & Clear */}
-        <div className="flex items-center gap-1.5 flex-1 max-w-xl">
-          <div className="relative flex-1">
+        <div className="flex items-center gap-1.5 flex-1 max-w-lg min-w-0">
+          <div className="relative flex-1 min-w-[130px]">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               id="library-search-input"
@@ -559,7 +661,8 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white cursor-pointer"
+                title="Clear search"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -570,7 +673,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
           <select
             value={searchScope}
             onChange={(e) => setSearchScope(e.target.value as SearchScope)}
-            className="bg-[#12151d] border border-slate-700/80 rounded px-2 py-1 text-xs text-slate-300 focus:outline-none focus:border-cyan-400"
+            className="bg-[#12151d] border border-slate-700/80 rounded px-1.5 py-1 text-xs text-slate-300 focus:outline-none focus:border-cyan-400 shrink-0"
             title="Filter search field"
           >
             <option value="all">All Fields</option>
@@ -579,14 +682,13 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
             <option value="bpm">BPM</option>
             <option value="key">Key</option>
             <option value="genre">Genre</option>
-            <option value="comment">Comment</option>
           </select>
 
           {/* BPM Match Filter */}
           <select
             value={bpmMatchFilter}
             onChange={(e) => setBpmMatchFilter(e.target.value as any)}
-            className="hidden md:block bg-[#12151d] border border-slate-700/80 rounded px-2 py-1 text-xs text-slate-300 focus:outline-none focus:border-cyan-400"
+            className="hidden sm:block bg-[#12151d] border border-slate-700/80 rounded px-1.5 py-1 text-xs text-slate-300 focus:outline-none focus:border-cyan-400 shrink-0"
             title="Filter by tempo range relative to active decks"
           >
             <option value="all">All Tempos</option>
@@ -599,7 +701,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
           <select
             value={keyMatchFilter}
             onChange={(e) => setKeyMatchFilter(e.target.value as any)}
-            className="hidden lg:block bg-[#12151d] border border-slate-700/80 rounded px-2 py-1 text-xs text-slate-300 focus:outline-none focus:border-cyan-400"
+            className="hidden lg:block bg-[#12151d] border border-slate-700/80 rounded px-1.5 py-1 text-xs text-slate-300 focus:outline-none focus:border-cyan-400 shrink-0"
             title="Harmonic mixing key compatibility filter"
           >
             <option value="all">All Keys</option>
@@ -608,14 +710,14 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
           </select>
         </div>
 
-        {/* Right: Analyze Files Button + Serato Font Sizer + Actions */}
+        {/* Right: Actions, Font Sizer, Utility Panel Selectors, Maximize */}
         <div className="flex items-center gap-1.5 flex-wrap justify-end">
-          {/* Analyze Files (Iconic Serato DJ Feature) */}
+          {/* Analyze Files */}
           <button
             id="btn-analyze-files"
             onClick={handleAnalyzeFiles}
             disabled={isAnalyzing}
-            className={`px-2.5 py-1 rounded text-xs font-bold flex items-center gap-1.5 border transition-all ${
+            className={`px-2 py-1 rounded text-xs font-bold flex items-center gap-1 border transition-all cursor-pointer ${
               isAnalyzing
                 ? 'bg-amber-950/80 text-amber-300 border-amber-500'
                 : 'bg-slate-900 hover:bg-slate-800 text-amber-400 border-amber-500/40 hover:border-amber-400'
@@ -623,54 +725,45 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
             title="Serato DJ Batch Audio Analyzer: Computes BPM, Beatgrid & Harmonic Camelot Key"
           >
             <Activity className={`w-3.5 h-3.5 ${isAnalyzing ? 'animate-spin text-amber-400' : 'text-amber-400'}`} />
-            <span>{isAnalyzing ? `Analyzing [${analyzedCount}/${tracks.length}] ${analyzeProgress}%` : 'Analyze Files'}</span>
+            <span className="hidden sm:inline">
+              {isAnalyzing ? `[${analyzedCount}/${tracks.length}] ${analyzeProgress}%` : 'Analyze'}
+            </span>
           </button>
 
-          {/* Serato Font Size Controls (A- / A+) */}
-          <div className="flex items-center bg-slate-900 border border-slate-800 rounded p-0.5 text-[11px] text-slate-400">
+          {/* Serato Font Size Controls (A- / A / A+) */}
+          <div className="hidden sm:flex items-center bg-slate-900 border border-slate-800 rounded p-0.5 text-[11px] text-slate-400">
             <button
               onClick={() => setFontSizeMode('sm')}
-              className={`px-1.5 py-0.5 rounded font-bold ${fontSizeMode === 'sm' ? 'bg-slate-800 text-cyan-300' : 'hover:text-white'}`}
+              className={`px-1.5 py-0.5 rounded font-bold cursor-pointer ${fontSizeMode === 'sm' ? 'bg-slate-800 text-cyan-300' : 'hover:text-white'}`}
               title="Compact font size"
             >
               A-
             </button>
             <button
               onClick={() => setFontSizeMode('md')}
-              className={`px-1.5 py-0.5 rounded font-bold ${fontSizeMode === 'md' ? 'bg-slate-800 text-cyan-300' : 'hover:text-white'}`}
+              className={`px-1.5 py-0.5 rounded font-bold cursor-pointer ${fontSizeMode === 'md' ? 'bg-slate-800 text-cyan-300' : 'hover:text-white'}`}
               title="Standard font size"
             >
               A
             </button>
             <button
               onClick={() => setFontSizeMode('lg')}
-              className={`px-1.5 py-0.5 rounded font-bold ${fontSizeMode === 'lg' ? 'bg-slate-800 text-cyan-300' : 'hover:text-white'}`}
-              title="Large font size for live booths"
+              className={`px-1.5 py-0.5 rounded font-bold cursor-pointer ${fontSizeMode === 'lg' ? 'bg-slate-800 text-cyan-300' : 'hover:text-white'}`}
+              title="Large font size"
             >
               A+
             </button>
           </div>
 
-          {/* Import Audio Files */}
+          {/* Import Files */}
           <button
             id="btn-import-audio-files"
             onClick={() => fileInputRef.current?.click()}
-            className="px-2 py-1 bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 rounded text-xs flex items-center gap-1 transition-colors"
+            className="px-2 py-1 bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 rounded text-xs flex items-center gap-1 transition-colors cursor-pointer"
             title="Import audio files from hard drive"
           >
             <Upload className="w-3 h-3 text-cyan-400" />
-            <span className="hidden sm:inline">+ Files</span>
-          </button>
-
-          {/* Scan Folder */}
-          <button
-            id="btn-import-folder"
-            onClick={() => folderInputRef.current?.click()}
-            className="px-2 py-1 bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 rounded text-xs flex items-center gap-1 transition-colors"
-            title="Scan entire music folder"
-          >
-            <FolderOpen className="w-3 h-3 text-amber-400" />
-            <span className="hidden sm:inline">+ Folder</span>
+            <span className="hidden md:inline">+ Files</span>
           </button>
 
           {/* Cloud Sync */}
@@ -678,62 +771,111 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
             id="btn-cloud-sync"
             onClick={handleTriggerSync}
             disabled={isSyncing}
-            className={`px-2 py-1 rounded text-xs flex items-center gap-1 border transition-all ${
+            className={`p-1 md:px-2 md:py-1 rounded text-xs flex items-center gap-1 border transition-all cursor-pointer ${
               syncSuccessMsg
                 ? 'bg-emerald-950 text-emerald-300 border-emerald-500'
                 : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700'
             }`}
             title="Sync crates & hot cue metadata"
           >
-            <Cloud className={`w-3 h-3 ${isSyncing ? 'animate-bounce text-cyan-400' : 'text-sky-400'}`} />
+            <Cloud className={`w-3.5 h-3.5 ${isSyncing ? 'animate-bounce text-cyan-400' : 'text-sky-400'}`} />
             <span className="hidden md:inline">{isSyncing ? 'Syncing...' : syncSuccessMsg ? 'Synced' : 'Sync'}</span>
           </button>
 
-          {/* CoverFlow 3D Carousel Toggle */}
-          <button
-            id="btn-toggle-coverflow"
-            onClick={() => setShowCoverFlow(!showCoverFlow)}
-            className={`px-2 py-1 rounded text-xs flex items-center gap-1 border transition-all ${
-              showCoverFlow
-                ? 'bg-cyan-950 text-cyan-300 border-cyan-500 font-bold'
-                : 'bg-slate-900 hover:bg-slate-800 text-slate-400 border-slate-800'
-            }`}
-            title="Toggle 3D Album CoverFlow Carousel"
-          >
-            <Disc3 className={`w-3 h-3 ${showCoverFlow ? 'text-cyan-400 animate-spin' : ''}`} style={{ animationDuration: '6s' }} />
-            <span className="hidden sm:inline">CoverFlow</span>
-          </button>
-
-          {/* Performance Sampler Toggle */}
-          <button
-            id="btn-toggle-sampler"
-            onClick={() => setShowSampler(!showSampler)}
-            className={`px-2 py-1 rounded text-xs flex items-center gap-1 border transition-all ${
-              showSampler
-                ? 'bg-orange-950 text-orange-300 border-orange-500 font-bold'
-                : 'bg-slate-900 hover:bg-slate-800 text-slate-400 border-slate-800'
-            }`}
-            title="Toggle 8-Pad Performance Sampler"
-          >
-            <SlidersHorizontal className="w-3 h-3 text-orange-400" />
-            <span className="hidden sm:inline">Sampler</span>
-          </button>
-
-          {/* Embedded Automix Live Control Toggle */}
-          {automixState && onMiniPause && onMiniResume && onMiniSkip && onMiniTransitionModeChange && (
+          {/* UTILITY PANELS SELECTOR GROUP */}
+          <div className="flex items-center bg-slate-900/90 border border-slate-800 rounded p-0.5 gap-0.5">
+            {/* 1. Queue Panel Toggle */}
             <button
-              id="btn-toggle-automix-live"
-              onClick={onToggleAutomixControl || (() => setShowAutomixInternal(!showAutomixInternal))}
-              className={`px-2 py-1 rounded text-xs flex items-center gap-1 border transition-all cursor-pointer ${
-                isAutomixVisible || automixState.isActive
-                  ? 'bg-emerald-950 text-emerald-300 border-emerald-500 font-bold shadow-[0_0_8px_rgba(16,185,129,0.3)]'
-                  : 'bg-slate-900 hover:bg-slate-800 text-slate-400 border-slate-800'
+              id="btn-toggle-queue-panel"
+              onClick={() => toggleUtilityPanel('queue')}
+              className={`px-2 py-1 rounded text-xs flex items-center gap-1 font-bold transition-all cursor-pointer ${
+                activeUtilityPanel === 'queue'
+                  ? 'bg-emerald-950 text-emerald-300 border border-emerald-500'
+                  : automixQueue.length > 0
+                  ? 'text-emerald-400 hover:bg-slate-800'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
               }`}
-              title="Toggle Embedded Automix Live Control"
+              title="Automix Live Queue & Compatibility Panel"
             >
-              <Radio className={`w-3 h-3 ${automixState.isActive ? 'text-emerald-400 animate-pulse' : 'text-slate-400'}`} />
-              <span className="hidden sm:inline">Automix</span>
-              {automixState.isActive && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping ml-0.5" />}
+              <Zap className="w-3 h-3 text-emerald-400" />
+              <span>Queue</span>
+              {automixQueue.length > 0 && (
+                <span className="px-1 py-0.2 rounded-full text-[9px] bg-emerald-500 text-slate-950 font-black">
+                  {automixQueue.length}
+                </span>
+              )}
+            </button>
+
+            {/* 2. CoverFlow Carousel Toggle */}
+            <button
+              id="btn-toggle-coverflow"
+              onClick={() => toggleUtilityPanel('coverflow')}
+              className={`px-2 py-1 rounded text-xs flex items-center gap-1 transition-all cursor-pointer ${
+                activeUtilityPanel === 'coverflow'
+                  ? 'bg-cyan-950 text-cyan-300 border border-cyan-500 font-bold'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+              }`}
+              title="Toggle 3D Album CoverFlow Carousel Panel"
+            >
+              <Disc3 className="w-3 h-3 text-cyan-400" />
+              <span className="hidden sm:inline">CoverFlow</span>
+            </button>
+
+            {/* 3. Sampler Pad Toggle */}
+            <button
+              id="btn-toggle-sampler"
+              onClick={() => toggleUtilityPanel('sampler')}
+              className={`px-2 py-1 rounded text-xs flex items-center gap-1 transition-all cursor-pointer ${
+                activeUtilityPanel === 'sampler'
+                  ? 'bg-orange-950 text-orange-300 border border-orange-500 font-bold'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+              }`}
+              title="Toggle 8-Pad Performance Sampler Panel"
+            >
+              <SlidersHorizontal className="w-3 h-3 text-orange-400" />
+              <span className="hidden sm:inline">Sampler</span>
+            </button>
+
+            {/* 4. Track Inspector Toggle */}
+            <button
+              id="btn-toggle-inspector"
+              onClick={() => toggleUtilityPanel('detail')}
+              className={`px-2 py-1 rounded text-xs flex items-center gap-1 transition-all cursor-pointer ${
+                activeUtilityPanel === 'detail'
+                  ? 'bg-purple-950 text-purple-300 border border-purple-500 font-bold'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+              }`}
+              title="Track Detail & Harmonic Inspector"
+            >
+              <Info className="w-3 h-3 text-purple-400" />
+              <span className="hidden md:inline">Inspect</span>
+            </button>
+
+            {/* Close utility panel button if one is open */}
+            {activeUtilityPanel !== 'none' && (
+              <button
+                onClick={() => setActiveUtilityPanel('none')}
+                className="p-1 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded transition-colors cursor-pointer"
+                title="Collapse right utility panel"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+
+          {/* Maximize / Restore Library Toggle */}
+          {onToggleLibraryMaximize && (
+            <button
+              id="btn-toggle-maximize-library"
+              onClick={onToggleLibraryMaximize}
+              className={`p-1 rounded border transition-colors cursor-pointer ${
+                isLibraryMaximized
+                  ? 'bg-cyan-950 text-cyan-300 border-cyan-500 font-bold'
+                  : 'bg-slate-900 hover:bg-slate-800 text-slate-400 border-slate-800 hover:text-white'
+              }`}
+              title={isLibraryMaximized ? 'Restore normal workstation view' : 'Maximize library full height'}
+            >
+              {isLibraryMaximized ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
             </button>
           )}
 
@@ -741,7 +883,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
           <button
             id="btn-export-library"
             onClick={onExportLibrary}
-            className="p-1 bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 rounded transition-colors"
+            className="p-1 bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 rounded transition-colors cursor-pointer"
             title="Backup library configuration to JSON"
           >
             <Download className="w-3.5 h-3.5" />
@@ -758,12 +900,13 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
         onMiniResume &&
         onMiniSkip &&
         onMiniTransitionModeChange && (
-          <div className="shrink-0 mb-1">
+          <div className="shrink-0 mb-0.5">
             <AutomixToolbarControl
               automixState={automixState}
               onPause={onMiniPause}
               onResume={onMiniResume}
               onSkip={onMiniSkip}
+              onStop={onMiniStop}
               onTransitionModeChange={onMiniTransitionModeChange}
               isExpanded={isAutomixVisible}
               onToggleExpand={onToggleAutomixControl || (() => setShowAutomixInternal(!showAutomixInternal))}
@@ -772,57 +915,50 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
         )}
 
       {/* ========================================================================= */}
-      {/* 2. MAIN WORKSPACE: SERATO CRATE TREE + ACTIVE VIEW PANE                  */}
+      {/* 2. MAIN WORKSPACE: SERATO CRATE TREE + ACTIVE VIEW PANE + UTILITY PANEL   */}
       {/* ========================================================================= */}
-      <div className="flex-1 flex flex-col md:flex-row gap-2 min-h-0 overflow-hidden">
-        {/* Left Crate Tree Navigation */}
-        <SeratoCrateTree
-          playlists={playlists}
-          activePlaylistId={activePlaylistId}
-          onSelectPlaylist={onSelectPlaylist}
-          onCreatePlaylist={onCreatePlaylist}
-          onDeletePlaylist={onDeletePlaylist}
-          totalTrackCount={tracks.length}
-          prepareCount={prepareTracks.length}
-          historyCount={historyItems.length}
-          activeView={activeView}
-          onSelectView={setActiveView}
-        />
+      <div className="flex-1 flex flex-col md:flex-row gap-1.5 min-h-0 overflow-hidden">
+        {/* Left: Serato Crate Tree Navigation (Collapsible) */}
+        {isCratesVisible && (
+          <div className="w-full md:w-52 shrink-0 flex flex-col min-h-0 overflow-hidden">
+            <SeratoCrateTree
+              playlists={playlists}
+              activePlaylistId={activePlaylistId}
+              onSelectPlaylist={onSelectPlaylist}
+              onCreatePlaylist={onCreatePlaylist}
+              onDeletePlaylist={onDeletePlaylist}
+              totalTrackCount={tracks.length}
+              prepareCount={prepareTracks.length}
+              historyCount={historyItems.length}
+              activeView={activeView}
+              onSelectView={(v) => {
+                setActiveView(v);
+                if (v === 'prepare') setActiveUtilityPanel('prepare');
+                if (v === 'history') setActiveUtilityPanel('history');
+              }}
+            />
+          </div>
+        )}
 
-        {/* Center / Right View */}
-        {activeView === 'prepare' ? (
-          <SeratoPreparePane
-            prepareTracks={prepareTracks}
-            onRemoveFromPrepare={handleRemoveFromPrepare}
-            onClearPrepare={handleClearPrepare}
-            onLoadTrackToDeck={handleLoadTrack}
-            deckACamelotKey={deckACamelotKey}
-            deckBCamelotKey={deckBCamelotKey}
-          />
-        ) : activeView === 'history' ? (
-          <SeratoHistoryPane
-            historyItems={historyItems}
-            onLoadTrackToDeck={handleLoadTrack}
-            onClearHistory={() => setHistoryItems([])}
-          />
-        ) : activeView === 'files' ? (
+        {/* Center / Primary View */}
+        {activeView === 'files' ? (
           /* Hard Drive File Explorer View */
-          <div className="flex-1 flex flex-col bg-[#0b0e14] rounded-md border border-slate-800/80 p-4 font-mono text-xs overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
+          <div className="flex-1 flex flex-col bg-[#0b0e14] rounded-md border border-slate-800/80 p-4 font-mono text-xs overflow-y-auto min-h-0">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4 shrink-0">
               <div className="flex items-center gap-2">
                 <HardDrive className="w-5 h-5 text-sky-400" />
                 <span className="font-bold text-slate-200 text-sm">HARD DRIVE AUDIO DIRECTORIES</span>
               </div>
               <button
                 onClick={() => folderInputRef.current?.click()}
-                className="px-3 py-1 bg-sky-600 hover:bg-sky-500 text-slate-950 font-bold rounded flex items-center gap-1.5"
+                className="px-3 py-1 bg-sky-600 hover:bg-sky-500 text-slate-950 font-bold rounded flex items-center gap-1.5 cursor-pointer"
               >
                 <FolderOpen className="w-3.5 h-3.5" />
                 <span>Select Folder from Drive</span>
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6 shrink-0">
               {[
                 { name: 'C:\\Music\\DJ_Collection\\', count: tracks.length, desc: 'Primary audio library' },
                 { name: 'C:\\Users\\DJ\\Downloads\\Trax\\', count: 14, desc: 'Recent downloads & pool' },
@@ -859,47 +995,39 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
             </div>
           </div>
         ) : (
-          /* Main Serato DJ Table Grid with optional 3D CoverFlow Carousel */
-          <div className="flex-1 bg-[#0b0e14] rounded-md border border-slate-800/80 flex flex-col overflow-hidden min-w-0">
-            {/* 3D CoverFlow Album Artwork Carousel */}
-            {showCoverFlow && (
-              <CoverFlowCarousel
-                tracks={filteredAndSortedTracks}
-                selectedTrackId={selectedTrackId}
-                onSelectTrack={(track) => setSelectedTrackId(track.id)}
-                onLoadTrackToDeck={handleLoadTrack}
-              />
-            )}
-
-            {/* Serato Table Column Headers */}
-            <div className="grid grid-cols-12 gap-1 px-3 py-1.5 bg-[#12151e] border-b border-slate-800 text-[10px] text-slate-400 font-bold uppercase tracking-wider select-none shrink-0">
+          /* Main Serato DJ Table Grid */
+          <div className="flex-1 bg-[#0b0e14] rounded-md border border-slate-800/80 flex flex-col overflow-hidden min-w-0 min-h-0">
+            {/* Serato Table Column Headers - Sticky, with explicit flex columns to prevent truncation */}
+            <div className="sticky top-0 z-10 bg-[#12151e] border-b border-slate-800 px-3 py-1.5 flex items-center gap-2 text-[10px] text-slate-400 font-bold uppercase tracking-wider select-none shrink-0">
               {/* # Index / Played / Color */}
-              <div className="col-span-1 flex items-center gap-1.5">
+              <div className="w-12 shrink-0 flex items-center gap-1">
                 <button
                   onClick={() => handleSort('index')}
-                  className="hover:text-cyan-300 flex items-center gap-0.5"
+                  className="hover:text-cyan-300 flex items-center gap-0.5 cursor-pointer"
                 >
                   <span>#</span>
                   {sortField === 'index' && (sortDirection === 'asc' ? <ChevronUp className="w-2.5 h-2.5" /> : <ChevronDown className="w-2.5 h-2.5" />)}
                 </button>
               </div>
 
-              {/* Song Title */}
-              <div className="col-span-3 flex items-center">
-                <button
-                  onClick={() => handleSort('title')}
-                  className="hover:text-cyan-300 flex items-center gap-0.5"
-                >
-                  <span>SONG</span>
-                  {sortField === 'title' && (sortDirection === 'asc' ? <ChevronUp className="w-2.5 h-2.5" /> : <ChevronDown className="w-2.5 h-2.5" />)}
-                </button>
+              {/* Status / Automix Ready */}
+              <div className="w-6 shrink-0 text-center" title="Track Status">
+                <span>ST</span>
               </div>
 
-              {/* Artist */}
-              <div className="col-span-2 flex items-center">
+              {/* Song Title & Artist */}
+              <div className="flex-1 min-w-[150px] flex items-center gap-2">
+                <button
+                  onClick={() => handleSort('title')}
+                  className="hover:text-cyan-300 flex items-center gap-0.5 cursor-pointer"
+                >
+                  <span>SONG TITLE</span>
+                  {sortField === 'title' && (sortDirection === 'asc' ? <ChevronUp className="w-2.5 h-2.5" /> : <ChevronDown className="w-2.5 h-2.5" />)}
+                </button>
+                <span className="text-slate-600">/</span>
                 <button
                   onClick={() => handleSort('artist')}
-                  className="hover:text-cyan-300 flex items-center gap-0.5"
+                  className="hover:text-cyan-300 flex items-center gap-0.5 cursor-pointer"
                 >
                   <span>ARTIST</span>
                   {sortField === 'artist' && (sortDirection === 'asc' ? <ChevronUp className="w-2.5 h-2.5" /> : <ChevronDown className="w-2.5 h-2.5" />)}
@@ -907,10 +1035,10 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
               </div>
 
               {/* BPM */}
-              <div className="col-span-1 text-center flex items-center justify-center">
+              <div className="w-14 shrink-0 text-center">
                 <button
                   onClick={() => handleSort('bpm')}
-                  className="hover:text-cyan-300 flex items-center gap-0.5"
+                  className="hover:text-cyan-300 flex items-center justify-center gap-0.5 w-full cursor-pointer"
                 >
                   <span>BPM</span>
                   {sortField === 'bpm' && (sortDirection === 'asc' ? <ChevronUp className="w-2.5 h-2.5" /> : <ChevronDown className="w-2.5 h-2.5" />)}
@@ -918,41 +1046,58 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
               </div>
 
               {/* Key / Camelot */}
-              <div className="col-span-1 text-center flex items-center justify-center">
+              <div className="w-16 shrink-0 text-center">
                 <button
                   onClick={() => handleSort('key')}
-                  className="hover:text-cyan-300 flex items-center gap-0.5"
+                  className="hover:text-cyan-300 flex items-center justify-center gap-0.5 w-full cursor-pointer"
                 >
                   <span>KEY</span>
                   {sortField === 'key' && (sortDirection === 'asc' ? <ChevronUp className="w-2.5 h-2.5" /> : <ChevronDown className="w-2.5 h-2.5" />)}
                 </button>
               </div>
 
+              {/* Genre (Hidden on small screens) */}
+              <div className="w-20 shrink-0 text-left hidden sm:block">
+                <button
+                  onClick={() => handleSort('genre')}
+                  className="hover:text-cyan-300 flex items-center gap-0.5 cursor-pointer"
+                >
+                  <span>GENRE</span>
+                  {sortField === 'genre' && (sortDirection === 'asc' ? <ChevronUp className="w-2.5 h-2.5" /> : <ChevronDown className="w-2.5 h-2.5" />)}
+                </button>
+              </div>
+
+              {/* Energy Level (Hidden on md and below) */}
+              <div className="w-12 shrink-0 text-center hidden md:block" title="Energy Level">
+                <span>ENRG</span>
+              </div>
+
               {/* Duration Time */}
-              <div className="col-span-1 text-center flex items-center justify-center">
+              <div className="w-12 shrink-0 text-center">
                 <button
                   onClick={() => handleSort('duration')}
-                  className="hover:text-cyan-300 flex items-center gap-0.5"
+                  className="hover:text-cyan-300 flex items-center justify-center gap-0.5 w-full cursor-pointer"
                 >
                   <span>TIME</span>
                   {sortField === 'duration' && (sortDirection === 'asc' ? <ChevronUp className="w-2.5 h-2.5" /> : <ChevronDown className="w-2.5 h-2.5" />)}
                 </button>
               </div>
 
-              {/* Serato Overview Waveform */}
-              <div className="col-span-2 text-center flex items-center justify-center">
-                <span>OVERVIEW WAVEFORM</span>
+              {/* Overview Waveform (Hidden on small screens) */}
+              <div className="w-24 lg:w-32 shrink-0 text-center hidden lg:block">
+                <span>WAVEFORM</span>
               </div>
 
-              {/* Load Decks / Prep */}
-              <div className="col-span-1 text-right">
-                <span>LOAD</span>
+              {/* Actions: Load Decks + Auto Queue */}
+              <div className="w-36 shrink-0 text-right pr-1">
+                <span>LOAD / QUEUE</span>
               </div>
             </div>
 
-            {/* Table Rows Body */}
+            {/* Table Rows Body - Primary Scroll Owner */}
             <div
-              className={`flex-1 overflow-y-auto divide-y divide-slate-800/40 ${
+              id="track-table-scroll-container"
+              className={`flex-1 overflow-y-auto divide-y divide-slate-800/40 min-h-0 ${
                 fontSizeMode === 'sm'
                   ? 'text-[11px]'
                   : fontSizeMode === 'lg'
@@ -980,9 +1125,11 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                   const isPlayed = playedTrackIds.has(track.id);
                   const isSelected = selectedTrackId === track.id;
                   const isAuditioning = previewTrackId === track.id;
+                  const isInQueue = automixQueue.some((q) => q.id === track.id);
+                  const isJustEnqueued = enqueuedFeedbackId === track.id;
 
-                  // Evaluate harmonic compatibility with active deck
-                  const harmonicMatchA = evaluateHarmonicMix(deckACamelotKey, track.camelotKey);
+                  // Harmonic compatibility evaluation
+                  const compat = evaluateTrackCompatibility(track);
 
                   // Serato row striping
                   const rowBg = isLoadedOnDeckA
@@ -998,11 +1145,19 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                   return (
                     <div
                       key={track.id}
+                      tabIndex={0}
                       onClick={() => setSelectedTrackId(track.id)}
-                      className={`grid grid-cols-12 gap-1 px-3 py-1.5 items-center transition-colors group relative cursor-pointer hover:bg-slate-800/70 ${rowBg}`}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') setSelectedTrackId(track.id);
+                        if (e.key === ' ') {
+                          e.preventDefault();
+                          handleToggleAudition(track);
+                        }
+                      }}
+                      className={`px-3 py-1.5 flex items-center gap-2 transition-colors group relative cursor-pointer hover:bg-slate-800/70 focus-visible:ring-1 focus-visible:ring-cyan-400 focus-visible:outline-none ${rowBg}`}
                     >
                       {/* # Index / Played circle / Color Tag */}
-                      <div className="col-span-1 flex items-center gap-1.5">
+                      <div className="w-12 shrink-0 flex items-center gap-1.5">
                         <span className="w-4 text-[10px] text-slate-500 font-bold">
                           {idx + 1}
                         </span>
@@ -1024,7 +1179,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                               e.stopPropagation();
                               setColorPickerTrackId(colorPickerTrackId === track.id ? null : track.id);
                             }}
-                            className="w-2.5 h-2.5 rounded-sm shrink-0 border border-slate-700 hover:scale-125 transition-transform"
+                            className="w-2.5 h-2.5 rounded-sm shrink-0 border border-slate-700 hover:scale-125 transition-transform cursor-pointer"
                             style={{
                               backgroundColor: track.colorTag || track.accentColor || '#38bdf8',
                             }}
@@ -1041,7 +1196,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                                 <button
                                   key={c.name}
                                   onClick={() => handleSetTrackColor(track, c.color)}
-                                  className="w-3.5 h-3.5 rounded-sm border border-slate-700 hover:scale-125 transition-transform"
+                                  className="w-3.5 h-3.5 rounded-sm border border-slate-700 hover:scale-125 transition-transform cursor-pointer"
                                   style={{ backgroundColor: c.color }}
                                   title={c.name}
                                 />
@@ -1051,15 +1206,30 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                         </div>
                       </div>
 
-                      {/* Song Title + Deck Status Badges */}
-                      <div className="col-span-3 flex items-center gap-1.5 truncate">
+                      {/* Status: Ready dot / Automix eligible */}
+                      <div className="w-6 shrink-0 flex items-center justify-center">
+                        {track.bpm && track.camelotKey ? (
+                          <span
+                            className="w-2 h-2 rounded-full bg-emerald-400/80"
+                            title="Fully analyzed (BPM & Beatgrid ready for Automix)"
+                          />
+                        ) : (
+                          <span
+                            className="w-2 h-2 rounded-full bg-slate-600"
+                            title="Unanalyzed track"
+                          />
+                        )}
+                      </div>
+
+                      {/* Song Title & Artist + Audition Icon */}
+                      <div className="flex-1 min-w-[150px] flex items-center gap-2 truncate">
                         {/* Quick Audition Cue Button on Hover */}
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
                             handleToggleAudition(track);
                           }}
-                          className={`p-1 rounded transition-colors shrink-0 ${
+                          className={`p-1 rounded transition-colors shrink-0 cursor-pointer ${
                             isAuditioning
                               ? 'bg-cyan-500 text-slate-950 font-bold'
                               : 'text-slate-500 hover:text-cyan-300 hover:bg-slate-700 opacity-0 group-hover:opacity-100'
@@ -1082,31 +1252,26 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                             </span>
 
                             {isLoadedOnDeckA && (
-                              <span className="px-1 py-0.2 rounded text-[9px] font-black bg-cyan-500 text-slate-950">
+                              <span className="px-1 py-0.2 rounded text-[9px] font-black bg-cyan-500 text-slate-950 shrink-0">
                                 DECK 1
                               </span>
                             )}
                             {isLoadedOnDeckB && (
-                              <span className="px-1 py-0.2 rounded text-[9px] font-black bg-orange-500 text-slate-950">
+                              <span className="px-1 py-0.2 rounded text-[9px] font-black bg-orange-500 text-slate-950 shrink-0">
                                 DECK 2
                               </span>
                             )}
                           </div>
-                          <span className="text-[10px] text-slate-500 truncate">
-                            {track.genre} {track.year ? `• ${track.year}` : ''}
+                          <span className="text-[10px] text-slate-400 group-hover:text-slate-300 truncate">
+                            {track.artist}
                           </span>
                         </div>
                       </div>
 
-                      {/* Artist */}
-                      <div className="col-span-2 text-slate-400 group-hover:text-slate-200 truncate font-semibold">
-                        {track.artist}
-                      </div>
-
                       {/* BPM (Highlighted if matching Deck A) */}
-                      <div className="col-span-1 text-center">
+                      <div className="w-14 shrink-0 text-center">
                         <span
-                          className={`font-bold font-mono px-1 py-0.5 rounded ${
+                          className={`font-bold font-mono px-1 py-0.5 rounded text-[11px] ${
                             Math.abs(track.bpm - deckABpm) <= 0.5
                               ? 'text-emerald-400 bg-emerald-950/60 border border-emerald-800/80'
                               : 'text-slate-200'
@@ -1117,7 +1282,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                       </div>
 
                       {/* Serato Camelot Key Badge */}
-                      <div className="col-span-1 text-center flex items-center justify-center">
+                      <div className="w-16 shrink-0 text-center flex items-center justify-center">
                         <CamelotKeyBadge
                           camelotKey={track.camelotKey}
                           musicalKey={track.key}
@@ -1127,13 +1292,28 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                         />
                       </div>
 
+                      {/* Genre */}
+                      <div className="w-20 shrink-0 text-slate-400 group-hover:text-slate-300 truncate text-[11px] hidden sm:block">
+                        {track.genre || 'Electronic'}
+                      </div>
+
+                      {/* Energy Level Bar */}
+                      <div className="w-12 shrink-0 flex items-center justify-center hidden md:flex" title={`Energy Level: ${track.energy ? Math.round(track.energy * 100) : 75}%`}>
+                        <div className="w-9 h-1.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700/50">
+                          <div
+                            className="h-full bg-gradient-to-r from-cyan-500 to-amber-400"
+                            style={{ width: `${track.energy ? track.energy * 100 : 75}%` }}
+                          />
+                        </div>
+                      </div>
+
                       {/* Duration */}
-                      <div className="col-span-1 text-center text-slate-400 font-mono text-[11px]">
+                      <div className="w-12 shrink-0 text-center text-slate-400 font-mono text-[11px]">
                         {formatDuration(track.duration)}
                       </div>
 
                       {/* Overview Waveform (Serato 3-Band Color Waveform) */}
-                      <div className="col-span-2 px-1">
+                      <div className="w-24 lg:w-32 shrink-0 px-1 hidden lg:block">
                         <SeratoWaveformPreview
                           waveformData={track.waveformData}
                           accentColor={track.accentColor}
@@ -1144,37 +1324,93 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                         />
                       </div>
 
-                      {/* Load Deck A / Deck B / Prep Actions */}
-                      <div className="col-span-1 flex items-center justify-end gap-1">
+                      {/* Actions: Load Deck 1 / Deck 2 / [3, 4] + Auto Queue + Prepare */}
+                      <div className="w-36 shrink-0 flex items-center justify-end gap-1">
+                        {/* Load Deck 1 (A) */}
                         <button
                           id={`btn-load-a-${track.id}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             handleLoadTrack('A', track);
                           }}
-                          className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-cyan-500 hover:text-slate-950 text-cyan-400 border border-cyan-700 text-[9px] font-extrabold transition-colors"
-                          title={`Load "${track.title}" to Deck 1`}
+                          className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-cyan-500 hover:text-slate-950 text-cyan-400 border border-cyan-700/70 text-[9px] font-extrabold transition-colors cursor-pointer"
+                          title={`Load "${track.title}" to Deck 1 (A)`}
+                          aria-label={`Load ${track.title} to Deck 1`}
                         >
                           1
                         </button>
+
+                        {/* Load Deck 2 (B) */}
                         <button
                           id={`btn-load-b-${track.id}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             handleLoadTrack('B', track);
                           }}
-                          className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-orange-500 hover:text-slate-950 text-orange-400 border border-orange-700 text-[9px] font-extrabold transition-colors"
-                          title={`Load "${track.title}" to Deck 2`}
+                          className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-orange-500 hover:text-slate-950 text-orange-400 border border-orange-700/70 text-[9px] font-extrabold transition-colors cursor-pointer"
+                          title={`Load "${track.title}" to Deck 2 (B)`}
+                          aria-label={`Load ${track.title} to Deck 2`}
                         >
                           2
                         </button>
+
+                        {/* Load Decks 3 & 4 (If 4-Deck Mode) */}
+                        {isFourDeck && (
+                          <>
+                            <button
+                              id={`btn-load-c-${track.id}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleLoadTrack('C', track);
+                              }}
+                              className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 border border-emerald-700/70 text-[9px] font-extrabold transition-colors cursor-pointer"
+                              title={`Load "${track.title}" to Deck 3 (C)`}
+                              aria-label={`Load ${track.title} to Deck 3`}
+                            >
+                              3
+                            </button>
+                            <button
+                              id={`btn-load-d-${track.id}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleLoadTrack('D', track);
+                              }}
+                              className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-purple-500 hover:text-slate-950 text-purple-400 border border-purple-700/70 text-[9px] font-extrabold transition-colors cursor-pointer"
+                              title={`Load "${track.title}" to Deck 4 (D)`}
+                              aria-label={`Load ${track.title} to Deck 4`}
+                            >
+                              4
+                            </button>
+                          </>
+                        )}
+
+                        {/* Add to Automix Queue Button */}
+                        <button
+                          id={`btn-auto-enqueue-${track.id}`}
+                          onClick={(e) => handleEnqueueTrack(track, e)}
+                          className={`px-1.5 py-0.5 rounded border text-[9px] font-extrabold flex items-center gap-0.5 transition-all cursor-pointer ${
+                            isJustEnqueued
+                              ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.5)]'
+                              : isInQueue
+                              ? 'bg-emerald-950 text-emerald-300 border-emerald-700 hover:bg-emerald-900'
+                              : 'bg-slate-900 hover:bg-emerald-600 hover:text-slate-950 text-emerald-400 border-emerald-800/80'
+                          }`}
+                          title={isInQueue ? 'Already queued in Automix (Click to add duplicate)' : 'Enqueue in Automix playlist'}
+                          aria-label={`Add ${track.title} to Automix queue`}
+                        >
+                          <Zap className="w-2.5 h-2.5" />
+                          <span>{isJustEnqueued ? '✓' : '+Auto'}</span>
+                        </button>
+
+                        {/* Stage in Serato Prepare Crate */}
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
                             handleAddToPrepare(track);
                           }}
-                          className="p-1 rounded text-slate-500 hover:text-amber-400 hover:bg-slate-800 transition-colors"
+                          className="p-1 rounded text-slate-500 hover:text-amber-400 hover:bg-slate-800 transition-colors cursor-pointer"
                           title="Stage in Serato Prepare crate"
+                          aria-label={`Add ${track.title} to Prepare crate`}
                         >
                           <Layers className="w-3 h-3" />
                         </button>
@@ -1187,29 +1423,395 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
           </div>
         )}
 
-        {/* Right: 8-Pad Performance Sampler & Automix Hub */}
-        {showSampler && (
-          <SamplerPadSection availableTracks={tracks} />
+        {/* ========================================================================= */}
+        {/* RIGHT UTILITY PANE (Single Active Panel: Queue / Prepare / History / etc) */}
+        {/* ========================================================================= */}
+        {activeUtilityPanel !== 'none' && (
+          <div
+            id="library-utility-panel"
+            className="w-full md:w-80 lg:w-96 bg-[#090b11] rounded-md border border-slate-800/90 flex flex-col font-mono text-xs select-none shrink-0 overflow-hidden min-h-0"
+          >
+            {/* Panel Header Strip */}
+            <div className="px-3 py-1.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                {activeUtilityPanel === 'queue' && (
+                  <>
+                    <Zap className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="font-bold text-emerald-300">AUTOMIX QUEUE</span>
+                    <span className="px-1.5 py-0.2 rounded text-[10px] bg-emerald-950 border border-emerald-800 text-emerald-300 font-bold">
+                      {automixQueue.length}
+                    </span>
+                  </>
+                )}
+                {activeUtilityPanel === 'prepare' && (
+                  <>
+                    <Layers className="w-3.5 h-3.5 text-amber-400" />
+                    <span className="font-bold text-amber-300">PREPARE CRATE</span>
+                    <span className="px-1.5 py-0.2 rounded text-[10px] bg-amber-950 border border-amber-800 text-amber-300 font-bold">
+                      {prepareTracks.length}
+                    </span>
+                  </>
+                )}
+                {activeUtilityPanel === 'history' && (
+                  <>
+                    <History className="w-3.5 h-3.5 text-cyan-400" />
+                    <span className="font-bold text-cyan-300">SESSION HISTORY</span>
+                    <span className="px-1.5 py-0.2 rounded text-[10px] bg-cyan-950 border border-cyan-800 text-cyan-300 font-bold">
+                      {historyItems.length}
+                    </span>
+                  </>
+                )}
+                {activeUtilityPanel === 'coverflow' && (
+                  <>
+                    <Disc3 className="w-3.5 h-3.5 text-cyan-400" />
+                    <span className="font-bold text-cyan-300">3D COVERFLOW</span>
+                  </>
+                )}
+                {activeUtilityPanel === 'sampler' && (
+                  <>
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-orange-400" />
+                    <span className="font-bold text-orange-300">PERFORMANCE SAMPLER</span>
+                  </>
+                )}
+                {activeUtilityPanel === 'detail' && (
+                  <>
+                    <Info className="w-3.5 h-3.5 text-purple-400" />
+                    <span className="font-bold text-purple-300">TRACK INSPECTOR</span>
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1">
+                {activeUtilityPanel === 'queue' && automixQueue.length > 0 && (
+                  <>
+                    <button
+                      onClick={onShuffleAutomixQueue}
+                      className="p-1 text-slate-400 hover:text-cyan-300 hover:bg-slate-800 rounded transition-colors cursor-pointer"
+                      title="Shuffle queue"
+                    >
+                      <Shuffle className="w-3 h-3" />
+                    </button>
+                    <button
+                      onClick={onClearAutomixQueue}
+                      className="p-1 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded transition-colors cursor-pointer"
+                      title="Clear queue"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </>
+                )}
+                <button
+                  onClick={() => setActiveUtilityPanel('none')}
+                  className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded transition-colors cursor-pointer"
+                  title="Close panel"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Panel Body: Scrollable Content */}
+            <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
+              {/* 1. AUTOMIX QUEUE CONTENT */}
+              {activeUtilityPanel === 'queue' && (
+                <div className="p-2 flex flex-col gap-2 flex-1">
+                  {/* Status Banner */}
+                  <div className="p-2 bg-slate-900/80 border border-slate-800 rounded flex items-center justify-between text-[11px] shrink-0">
+                    <div className="flex items-center gap-1.5">
+                      <Radio className={`w-3.5 h-3.5 ${automixState?.isActive ? 'text-emerald-400 animate-pulse' : 'text-slate-500'}`} />
+                      <span className="text-slate-300">
+                        {automixState?.isActive ? 'Automix: Live Playing' : 'Automix: Standby'}
+                      </span>
+                    </div>
+                    {onStartAutomix && !automixState?.isActive && (
+                      <button
+                        onClick={onStartAutomix}
+                        className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-black text-[10px] flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <Play className="w-2.5 h-2.5 fill-current" />
+                        <span>Start Automix</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Active playing reference track */}
+                  {activePlayingTrack && (
+                    <div className="px-2 py-1.5 bg-[#0e121b] border border-cyan-900/60 rounded text-[11px] flex items-center justify-between shrink-0">
+                      <div className="flex items-center gap-1.5 truncate">
+                        <span className="text-cyan-400 font-bold text-[9px] uppercase">NOW PLAYING:</span>
+                        <span className="text-white font-bold truncate">{activePlayingTrack.title}</span>
+                      </div>
+                      <span className="text-slate-400 font-mono text-[10px] shrink-0">
+                        {activePlayingTrack.bpm.toFixed(1)} BPM [{activePlayingTrack.camelotKey}]
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Queue Items List */}
+                  {automixQueue.length === 0 ? (
+                    <div className="p-6 text-center text-slate-500 flex flex-col items-center justify-center gap-2 flex-1">
+                      <ListMusic className="w-8 h-8 text-slate-600" />
+                      <span className="font-bold text-slate-400">Queue is empty</span>
+                      <span className="text-[11px] text-slate-500 max-w-xs">
+                        Click the <span className="text-emerald-400 font-bold">+Auto</span> button on any song in the library to enqueue it for intelligent harmonic automixing.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex-1 overflow-y-auto space-y-1 pr-1 min-h-0">
+                      {automixQueue.map((track, qIdx) => {
+                        const compat = evaluateTrackCompatibility(track);
+                        return (
+                          <div
+                            key={`${track.id}-${qIdx}`}
+                            className="p-1.5 bg-slate-900/60 hover:bg-slate-800/80 border border-slate-800/80 rounded flex items-center justify-between gap-1.5 group transition-colors"
+                          >
+                            {/* Order & Song Info */}
+                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                              <span className="w-4 text-[10px] text-slate-500 font-bold shrink-0">
+                                #{qIdx + 1}
+                              </span>
+                              <div className="flex flex-col min-w-0">
+                                <span className="text-white font-bold truncate text-xs">
+                                  {track.title}
+                                </span>
+                                <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                                  <span className="truncate">{track.artist}</span>
+                                  <span>•</span>
+                                  <span className="font-mono text-cyan-400">{track.bpm.toFixed(1)}</span>
+                                  <span className={compat.color}>[{track.camelotKey}]</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Reorder / Remove actions */}
+                            <div className="flex items-center gap-1 shrink-0">
+                              {/* Move Up */}
+                              {onReorderAutomixQueue && qIdx > 0 && (
+                                <button
+                                  onClick={() => {
+                                    const nextQ = [...automixQueue];
+                                    const temp = nextQ[qIdx - 1];
+                                    nextQ[qIdx - 1] = nextQ[qIdx];
+                                    nextQ[qIdx] = temp;
+                                    onReorderAutomixQueue(nextQ);
+                                  }}
+                                  className="p-1 text-slate-500 hover:text-cyan-300 hover:bg-slate-800 rounded cursor-pointer"
+                                  title="Move up in queue"
+                                >
+                                  <ChevronUp className="w-3 h-3" />
+                                </button>
+                              )}
+
+                              {/* Move Down */}
+                              {onReorderAutomixQueue && qIdx < automixQueue.length - 1 && (
+                                <button
+                                  onClick={() => {
+                                    const nextQ = [...automixQueue];
+                                    const temp = nextQ[qIdx + 1];
+                                    nextQ[qIdx + 1] = nextQ[qIdx];
+                                    nextQ[qIdx] = temp;
+                                    onReorderAutomixQueue(nextQ);
+                                  }}
+                                  className="p-1 text-slate-500 hover:text-cyan-300 hover:bg-slate-800 rounded cursor-pointer"
+                                  title="Move down in queue"
+                                >
+                                  <ChevronDown className="w-3 h-3" />
+                                </button>
+                              )}
+
+                              {/* Quick load to Deck 1 / 2 */}
+                              <button
+                                onClick={() => handleLoadTrack('A', track)}
+                                className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-cyan-500 hover:text-slate-950 text-cyan-400 border border-cyan-800 text-[9px] font-bold cursor-pointer"
+                                title="Load to Deck 1"
+                              >
+                                1
+                              </button>
+                              <button
+                                onClick={() => handleLoadTrack('B', track)}
+                                className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-orange-500 hover:text-slate-950 text-orange-400 border border-orange-800 text-[9px] font-bold cursor-pointer"
+                                title="Load to Deck 2"
+                              >
+                                2
+                              </button>
+
+                              {/* Remove */}
+                              {onRemoveFromAutomixQueue && (
+                                <button
+                                  onClick={() => onRemoveFromAutomixQueue(track.id)}
+                                  className="p-1 text-slate-500 hover:text-rose-400 hover:bg-slate-800 rounded cursor-pointer"
+                                  title="Remove from queue"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 2. PREPARE PANE CONTENT */}
+              {activeUtilityPanel === 'prepare' && (
+                <div className="flex-1 min-h-0 flex flex-col">
+                  <SeratoPreparePane
+                    prepareTracks={prepareTracks}
+                    onRemoveFromPrepare={handleRemoveFromPrepare}
+                    onClearPrepare={handleClearPrepare}
+                    onLoadTrackToDeck={handleLoadTrack}
+                    deckACamelotKey={deckACamelotKey}
+                    deckBCamelotKey={deckBCamelotKey}
+                    isFourDeck={isFourDeck}
+                  />
+                </div>
+              )}
+
+              {/* 3. HISTORY PANE CONTENT */}
+              {activeUtilityPanel === 'history' && (
+                <div className="flex-1 min-h-0 flex flex-col">
+                  <SeratoHistoryPane
+                    historyItems={historyItems}
+                    onLoadTrackToDeck={handleLoadTrack}
+                    onClearHistory={() => setHistoryItems([])}
+                    isFourDeck={isFourDeck}
+                  />
+                </div>
+              )}
+
+              {/* 4. COVERFLOW CAROUSEL CONTENT */}
+              {activeUtilityPanel === 'coverflow' && (
+                <div className="flex-1 min-h-0 flex flex-col p-2">
+                  <CoverFlowCarousel
+                    tracks={filteredAndSortedTracks}
+                    selectedTrackId={selectedTrackId}
+                    onSelectTrack={(track) => setSelectedTrackId(track.id)}
+                    onLoadTrackToDeck={handleLoadTrack}
+                    isFourDeck={isFourDeck}
+                  />
+                </div>
+              )}
+
+              {/* 5. SAMPLER PAD SECTION CONTENT */}
+              {activeUtilityPanel === 'sampler' && (
+                <div className="flex-1 min-h-0 flex flex-col p-2">
+                  <SamplerPadSection availableTracks={tracks} />
+                </div>
+              )}
+
+              {/* 6. TRACK DETAIL & HARMONIC INSPECTOR CONTENT */}
+              {activeUtilityPanel === 'detail' && selectedTrack && (
+                <div className="p-3 flex flex-col gap-3 flex-1 overflow-y-auto">
+                  {/* Artwork / Title / Artist */}
+                  <div className="flex gap-3 items-center">
+                    <div className="w-14 h-14 rounded bg-slate-800 border border-slate-700 overflow-hidden shrink-0 flex items-center justify-center">
+                      <Music className="w-6 h-6 text-slate-500" />
+                    </div>
+                    <div className="flex flex-col min-w-0">
+                      <span className="font-bold text-sm text-white truncate">{selectedTrack.title}</span>
+                      <span className="text-slate-400 text-xs truncate">{selectedTrack.artist}</span>
+                      <span className="text-slate-500 text-[10px]">{selectedTrack.genre} • {selectedTrack.year || 2024}</span>
+                    </div>
+                  </div>
+
+                  {/* Harmonic Mix Analysis against active decks */}
+                  <div className="p-2 bg-slate-900/80 border border-slate-800 rounded flex flex-col gap-1.5">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">HARMONIC COMPATIBILITY</span>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-cyan-400 font-bold">DECK 1 ({deckACamelotKey}):</span>
+                      <span className="font-semibold text-slate-200">
+                        {evaluateHarmonicMix(deckACamelotKey, selectedTrack.camelotKey).description}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-orange-400 font-bold">DECK 2 ({deckBCamelotKey}):</span>
+                      <span className="font-semibold text-slate-200">
+                        {evaluateHarmonicMix(deckBCamelotKey, selectedTrack.camelotKey).description}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Tempo / BPM delta */}
+                  <div className="p-2 bg-slate-900/80 border border-slate-800 rounded flex flex-col gap-1 text-xs">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">TEMPO SPECIFICATIONS</span>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">Track BPM:</span>
+                      <span className="font-bold font-mono text-white">{selectedTrack.bpm.toFixed(1)} BPM</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">Δ Deck 1 ({deckABpm.toFixed(1)}):</span>
+                      <span className="font-mono text-cyan-300">
+                        {(((selectedTrack.bpm - deckABpm) / deckABpm) * 100).toFixed(1)}%
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Star Rating & Color Tag */}
+                  <div className="p-2 bg-slate-900/80 border border-slate-800 rounded flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase">RATING:</span>
+                    <div className="flex items-center gap-1">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          onClick={() => handleRateTrack(selectedTrack, star)}
+                          className="p-0.5 text-amber-400 hover:scale-125 transition-transform cursor-pointer"
+                        >
+                          <Star className={`w-3.5 h-3.5 ${(selectedTrack.rating || 0) >= star ? 'fill-amber-400' : 'text-slate-600'}`} />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div className="flex flex-col gap-1.5 mt-auto pt-2">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        onClick={() => handleLoadTrack('A', selectedTrack)}
+                        className="py-1.5 rounded bg-cyan-600 hover:bg-cyan-500 text-slate-950 font-black text-xs transition-colors cursor-pointer text-center"
+                      >
+                        LOAD TO DECK 1
+                      </button>
+                      <button
+                        onClick={() => handleLoadTrack('B', selectedTrack)}
+                        className="py-1.5 rounded bg-orange-600 hover:bg-orange-500 text-slate-950 font-black text-xs transition-colors cursor-pointer text-center"
+                      >
+                        LOAD TO DECK 2
+                      </button>
+                    </div>
+                    <button
+                      onClick={(e) => handleEnqueueTrack(selectedTrack, e)}
+                      className="py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-black text-xs flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      <span>ENQUEUE IN AUTOMIX</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         )}
       </div>
 
       {/* ========================================================================= */}
-      {/* 3. SERATO DJ BOTTOM STATUS BAR                                           */}
+      {/* 3. SERATO DJ BOTTOM STATUS BAR - Pinned & Never Clipped (shrink-0)        */}
       {/* ========================================================================= */}
-      <div className="flex items-center justify-between px-2 py-1 bg-[#090b10] border-t border-slate-800 text-[10px] text-slate-400 font-mono">
+      <div className="flex items-center justify-between px-3 py-1.5 bg-[#090b10] border-t border-slate-800 text-[10px] text-slate-400 font-mono shrink-0 select-none">
         {/* Left: Total Tracks & Time */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <span className="font-bold text-slate-300">
             {filteredAndSortedTracks.length} TRACKS
           </span>
-          <span className="text-slate-500">•</span>
+          <span className="text-slate-600">•</span>
           <span>
             {totalHours > 0 ? `${totalHours}h ` : ''}
             {totalMins}m PLAY TIME
           </span>
           {previewTrackId && (
             <>
-              <span className="text-slate-500">•</span>
+              <span className="text-slate-600">•</span>
               <div className="flex items-center gap-1 text-cyan-400">
                 <Volume2 className="w-3 h-3 animate-pulse" />
                 <span>Auditioning Preview...</span>
@@ -1218,7 +1820,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                     audioEngine.stopPreviewTrack();
                     setPreviewTrackId(null);
                   }}
-                  className="ml-1 text-rose-400 hover:underline"
+                  className="ml-1 text-rose-400 hover:underline cursor-pointer"
                 >
                   [Stop]
                 </button>
@@ -1231,7 +1833,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
         {selectedTrack && (
           <div className="hidden lg:flex items-center gap-2 text-slate-300 truncate max-w-md">
             <span className="font-bold truncate text-white">{selectedTrack.title}</span>
-            <span className="text-slate-500">-</span>
+            <span className="text-slate-600">-</span>
             <span className="text-slate-400 truncate">{selectedTrack.artist}</span>
             <span className="text-cyan-400 font-bold">{selectedTrack.bpm.toFixed(1)} BPM</span>
             <span className="text-slate-500">[{selectedTrack.camelotKey}]</span>

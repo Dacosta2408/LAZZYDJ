@@ -6,7 +6,8 @@ interface CoverFlowCarouselProps {
   tracks: Track[];
   selectedTrackId: string | null;
   onSelectTrack: (track: Track) => void;
-  onLoadTrackToDeck: (deckId: 'A' | 'B', track: Track) => void;
+  onLoadTrackToDeck: (deckId: 'A' | 'B' | 'C' | 'D', track: Track) => void;
+  isFourDeck?: boolean;
 }
 
 // Preset vibrant artistic album covers if track doesn't have custom art
@@ -25,6 +26,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   selectedTrackId,
   onSelectTrack,
   onLoadTrackToDeck,
+  isFourDeck = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -163,17 +165,35 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
             <button
               onClick={() => onLoadTrackToDeck('A', activeTrack)}
               className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-cyan-600 hover:bg-cyan-500 text-slate-950 transition-colors shadow-sm"
-              title="Load to Deck A"
+              title="Load to Deck 1 (A)"
             >
-              LOAD DECK 1
+              DECK 1
             </button>
             <button
               onClick={() => onLoadTrackToDeck('B', activeTrack)}
               className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-orange-600 hover:bg-orange-500 text-slate-950 transition-colors shadow-sm"
-              title="Load to Deck B"
+              title="Load to Deck 2 (B)"
             >
-              LOAD DECK 2
+              DECK 2
             </button>
+            {isFourDeck && (
+              <>
+                <button
+                  onClick={() => onLoadTrackToDeck('C', activeTrack)}
+                  className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-emerald-600 hover:bg-emerald-500 text-slate-950 transition-colors shadow-sm"
+                  title="Load to Deck 3 (C)"
+                >
+                  DECK 3
+                </button>
+                <button
+                  onClick={() => onLoadTrackToDeck('D', activeTrack)}
+                  className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-purple-600 hover:bg-purple-500 text-slate-950 transition-colors shadow-sm"
+                  title="Load to Deck 4 (D)"
+                >
+                  DECK 4
+                </button>
+              </>
+            )}
           </div>
         </div>
       )}

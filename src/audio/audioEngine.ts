@@ -75,7 +75,15 @@ class AudioEngine {
 
   public deckA!: DeckAudioNodes;
   public deckB!: DeckAudioNodes;
+  public deckC!: DeckAudioNodes;
+  public deckD!: DeckAudioNodes;
   private crossfaderPosition = 0; // -1 (Deck A) to +1 (Deck B)
+  private crossfaderAssignments: Record<'A' | 'B' | 'C' | 'D', 'A' | 'B' | 'THRU'> = {
+    A: 'A',
+    B: 'B',
+    C: 'A',
+    D: 'B',
+  };
 
   private previewSource: AudioBufferSourceNode | null = null;
   private previewGain: GainNode | null = null;
@@ -132,9 +140,11 @@ class AudioEngine {
       console.warn('[AudioEngine] TimeStretch worklet registration skipped:', err);
     });
 
-    // Initialize Decks
+    // Initialize Decks A, B, C, and D
     this.deckA = this.createDeckNodes('A');
     this.deckB = this.createDeckNodes('B');
+    this.deckC = this.createDeckNodes('C');
+    this.deckD = this.createDeckNodes('D');
 
     this.updateCrossfader(0);
     this.isInitialized = true;
@@ -160,7 +170,23 @@ class AudioEngine {
     };
   }
 
-  private createDeckNodes(deckId: 'A' | 'B'): DeckAudioNodes {
+  public getDeck(deckId: 'A' | 'B' | 'C' | 'D'): DeckAudioNodes {
+    if (deckId === 'A') return this.deckA;
+    if (deckId === 'B') return this.deckB;
+    if (deckId === 'C') return this.deckC;
+    return this.deckD;
+  }
+
+  public setCrossfaderAssignment(deckId: 'A' | 'B' | 'C' | 'D', assign: 'A' | 'B' | 'THRU') {
+    this.crossfaderAssignments[deckId] = assign;
+    this.updateCrossfader(this.crossfaderPosition);
+  }
+
+  public getCrossfaderAssignment(deckId: 'A' | 'B' | 'C' | 'D'): 'A' | 'B' | 'THRU' {
+    return this.crossfaderAssignments[deckId] || (deckId === 'B' || deckId === 'D' ? 'B' : 'A');
+  }
+
+  private createDeckNodes(deckId: 'A' | 'B' | 'C' | 'D'): DeckAudioNodes {
     const ctx = this.ctx!;
 
     // Stems separation filters
@@ -253,7 +279,12 @@ class AudioEngine {
     eqLow.connect(eqMid);
     eqMid.connect(eqHigh);
     eqHigh.connect(filterLpf);
-    const effectChain = deckId === 'A' ? this.effectsManager.deckAChain! : this.effectsManager.deckBChain!;
+
+    let effectChain: EffectChain;
+    if (deckId === 'A') effectChain = this.effectsManager.deckAChain!;
+    else if (deckId === 'B') effectChain = this.effectsManager.deckBChain!;
+    else if (deckId === 'C') effectChain = this.effectsManager.deckCChain!;
+    else effectChain = this.effectsManager.deckDChain!;
 
     filterLpf.connect(filterHpf);
     filterHpf.connect(deckGain);
@@ -304,33 +335,38 @@ class AudioEngine {
    * - loadTrack(track, { targetBpm: 128, quality: 'high' })
    */
   public async loadTrack(
-    deckIdOrTrackOrFile: 'A' | 'B' | Track | File,
+    deckIdOrTrackOrFile: 'A' | 'B' | 'C' | 'D' | Track | File,
     trackOrOptions?: Track | TimeStretchOptions,
     maybeOptions?: TimeStretchOptions
   ): Promise<Track> {
     this.init();
 
-    let targetDeckId: 'A' | 'B' = 'A';
+    let targetDeckId: 'A' | 'B' | 'C' | 'D' = 'A';
     let loadedTrack: Track;
     let options: TimeStretchOptions | undefined;
 
-    if (deckIdOrTrackOrFile === 'A' || deckIdOrTrackOrFile === 'B') {
+    if (
+      deckIdOrTrackOrFile === 'A' ||
+      deckIdOrTrackOrFile === 'B' ||
+      deckIdOrTrackOrFile === 'C' ||
+      deckIdOrTrackOrFile === 'D'
+    ) {
       targetDeckId = deckIdOrTrackOrFile;
       loadedTrack = trackOrOptions as Track;
       options = maybeOptions;
     } else if (typeof (deckIdOrTrackOrFile as File).arrayBuffer === 'function' && (deckIdOrTrackOrFile as File).name) {
       // Direct File upload
       loadedTrack = await this.decodeLocalFile(deckIdOrTrackOrFile as File);
-      targetDeckId = !this.deckA.isPlaying ? 'A' : 'B';
+      targetDeckId = !this.deckA.isPlaying ? 'A' : !this.deckB.isPlaying ? 'B' : !this.deckC.isPlaying ? 'C' : 'D';
       options = trackOrOptions as TimeStretchOptions;
     } else {
       // Track object without deck specified
       loadedTrack = deckIdOrTrackOrFile as Track;
-      targetDeckId = !this.deckA.isPlaying ? 'A' : 'B';
+      targetDeckId = !this.deckA.isPlaying ? 'A' : !this.deckB.isPlaying ? 'B' : !this.deckC.isPlaying ? 'C' : 'D';
       options = trackOrOptions as TimeStretchOptions;
     }
 
-    const deck = targetDeckId === 'A' ? this.deckA : this.deckB;
+    const deck = this.getDeck(targetDeckId);
     if (deck.isPlaying) {
       this.stop(targetDeckId);
     }
@@ -377,14 +413,14 @@ class AudioEngine {
     return loadedTrack;
   }
 
-  public play(deckId: 'A' | 'B', offset?: number) {
+  public play(deckId: 'A' | 'B' | 'C' | 'D', offset?: number) {
     this.init();
     const ctx = this.ctx!;
     if (ctx.state === 'suspended') {
       ctx.resume();
     }
 
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+    const deck = this.getDeck(deckId);
     if (!deck.track || !deck.track.audioBuffer) return;
 
     if (deck.source) {
@@ -418,8 +454,8 @@ class AudioEngine {
     deck.isPlaying = true;
   }
 
-  public pause(deckId: 'A' | 'B') {
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+  public pause(deckId: 'A' | 'B' | 'C' | 'D') {
+    const deck = this.getDeck(deckId);
     if (!deck.isPlaying || !deck.source) return;
 
     const current = this.getCurrentTime(deckId);
@@ -434,8 +470,8 @@ class AudioEngine {
     deck.pauseOffset = current;
   }
 
-  public stop(deckId: 'A' | 'B') {
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+  public stop(deckId: 'A' | 'B' | 'C' | 'D') {
+    const deck = this.getDeck(deckId);
     if (deck.source) {
       try {
         deck.source.stop();
@@ -449,8 +485,8 @@ class AudioEngine {
     deck.pauseOffset = 0;
   }
 
-  public seek(deckId: 'A' | 'B', time: number) {
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+  public seek(deckId: 'A' | 'B' | 'C' | 'D', time: number) {
+    const deck = this.getDeck(deckId);
     const wasPlaying = deck.isPlaying;
     deck.pauseOffset = Math.max(0, time);
     if (wasPlaying) {
@@ -458,16 +494,14 @@ class AudioEngine {
     }
   }
 
-  public setPlaybackRate(deckId: 'A' | 'B', rate: number) {
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+  public setPlaybackRate(deckId: 'A' | 'B' | 'C' | 'D', rate: number) {
+    const deck = this.getDeck(deckId);
     const current = this.getCurrentTime(deckId);
     deck.playbackRate = Math.max(0.2, Math.min(2.0, rate));
 
     const effectiveRate = deck.playbackRate * deck.timeStretchRatio;
 
     // Pitch-preserving time stretch / key lock:
-    // If keyLock is active, timeStretchNode compensates for playbackRate to keep the key intact.
-    // If keyLock is inactive (vinyl mode), timeStretchNode operates at ratio 1.0 (pitch shifts with speed).
     if (deck.keyLock) {
       deck.timeStretchNode.setStretchRatio(effectiveRate);
     } else {
@@ -480,8 +514,8 @@ class AudioEngine {
     }
   }
 
-  public getCurrentTime(deckId: 'A' | 'B'): number {
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+  public getCurrentTime(deckId: 'A' | 'B' | 'C' | 'D'): number {
+    const deck = this.getDeck(deckId);
     if (!deck.isPlaying || !this.ctx || !deck.track) {
       return deck.pauseOffset;
     }
@@ -492,7 +526,7 @@ class AudioEngine {
 
   // 3-Stem Separation Controls
   public setStemLevels(
-    deckId: 'A' | 'B',
+    deckId: 'A' | 'B' | 'C' | 'D',
     stems: {
       drums: number;
       bass: number;
@@ -505,7 +539,7 @@ class AudioEngine {
       vocalsSolo: boolean;
     }
   ) {
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+    const deck = this.getDeck(deckId);
     if (!this.ctx) return;
 
     const hasSolo = stems.drumsSolo || stems.bassSolo || stems.vocalsSolo;
@@ -528,8 +562,8 @@ class AudioEngine {
   }
 
   // 3-Band EQ (-26dB to +6dB)
-  public setEq(deckId: 'A' | 'B', high: number, mid: number, low: number) {
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+  public setEq(deckId: 'A' | 'B' | 'C' | 'D', high: number, mid: number, low: number) {
+    const deck = this.getDeck(deckId);
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     deck.eqHigh.gain.setTargetAtTime(high, t, 0.015);
@@ -538,8 +572,8 @@ class AudioEngine {
   }
 
   // Filter Knob (-100 LowPass to +100 HighPass, 0 Flat)
-  public setFilter(deckId: 'A' | 'B', val: number) {
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+  public setFilter(deckId: 'A' | 'B' | 'C' | 'D', val: number) {
+    const deck = this.getDeck(deckId);
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
 
@@ -563,26 +597,32 @@ class AudioEngine {
   }
 
   // Volume Fader
-  public setVolume(deckId: 'A' | 'B', vol: number) {
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+  public setVolume(deckId: 'A' | 'B' | 'C' | 'D', vol: number) {
+    const deck = this.getDeck(deckId);
     if (!this.ctx) return;
     deck.deckGain.gain.setTargetAtTime(vol, this.ctx.currentTime, 0.01);
   }
 
-  // Crossfader with constant power curve (-1 to 1)
+  // Crossfader with constant power curve (-1 to 1) and per-deck assignment
   public updateCrossfader(pos: number) {
     this.crossfaderPosition = Math.max(-1, Math.min(1, pos));
     if (!this.ctx) return;
 
-    // Normalized 0 (Deck A only) to 1 (Deck B only)
+    // Normalized 0 (Deck A side) to 1 (Deck B side)
     const norm = (this.crossfaderPosition + 1) / 2;
     // Constant power formula: cos and sin of (norm * PI / 2)
     const gainA = Math.cos(norm * 0.5 * Math.PI);
     const gainB = Math.sin(norm * 0.5 * Math.PI);
 
     const t = this.ctx.currentTime;
-    this.deckA.faderGain.gain.setTargetAtTime(gainA, t, 0.008);
-    this.deckB.faderGain.gain.setTargetAtTime(gainB, t, 0.008);
+    const deckIds: Array<'A' | 'B' | 'C' | 'D'> = ['A', 'B', 'C', 'D'];
+    for (const id of deckIds) {
+      const deck = this.getDeck(id);
+      if (!deck || !deck.faderGain) continue;
+      const assign = this.crossfaderAssignments[id] || (id === 'B' || id === 'D' ? 'B' : 'A');
+      const targetGain = assign === 'A' ? gainA : assign === 'B' ? gainB : 1.0;
+      deck.faderGain.gain.setTargetAtTime(targetGain, t, 0.008);
+    }
   }
 
   public getCrossfaderPosition(): number {
@@ -596,8 +636,8 @@ class AudioEngine {
   }
 
   // Peak VU Meter extraction
-  public getDeckVu(deckId: 'A' | 'B'): { left: number; right: number } {
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+  public getDeckVu(deckId: 'A' | 'B' | 'C' | 'D'): { left: number; right: number } {
+    const deck = this.getDeck(deckId);
     if (!deck.isPlaying || !this.ctx) return { left: 0, right: 0 };
 
     deck.analyser.getByteTimeDomainData(deck.analyserData);
@@ -633,7 +673,12 @@ class AudioEngine {
       if (val > max) max = val;
     }
 
-    const isAnyDeckPlaying = (this.deckA && this.deckA.isPlaying) || (this.deckB && this.deckB.isPlaying);
+    const isAnyDeckPlaying =
+      (this.deckA && this.deckA.isPlaying) ||
+      (this.deckB && this.deckB.isPlaying) ||
+      (this.deckC && this.deckC.isPlaying) ||
+      (this.deckD && this.deckD.isPlaying);
+
     if (!isAnyDeckPlaying && max < 0.03) {
       return { left: 0, right: 0, isClipping: false };
     }
@@ -641,7 +686,7 @@ class AudioEngine {
     const scaled = Math.min(1, max * 1.5);
     const isClipping = max >= 0.96;
     const left = scaled;
-    const right = Math.min(1, scaled * (0.95 + ((this.deckB?.isPlaying ? 0.05 : 0) - (this.deckA?.isPlaying ? 0.02 : 0))));
+    const right = Math.min(1, scaled * (0.95 + ((this.deckB?.isPlaying || this.deckD?.isPlaying ? 0.05 : 0) - (this.deckA?.isPlaying || this.deckC?.isPlaying ? 0.02 : 0))));
 
     return { left, right, isClipping };
   }
@@ -729,8 +774,8 @@ class AudioEngine {
   /**
    * Sets target BPM for a deck, automatically calculating stretch ratio to match native track BPM
    */
-  public setTargetBpm(deckId: 'A' | 'B', targetBpm: number) {
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+  public setTargetBpm(deckId: 'A' | 'B' | 'C' | 'D', targetBpm: number) {
+    const deck = this.getDeck(deckId);
     deck.targetBpm = targetBpm;
     const origBpm = deck.track?.bpm && deck.track.bpm > 0 ? deck.track.bpm : targetBpm;
     const ratio = origBpm > 0 ? targetBpm / origBpm : 1.0;
@@ -740,8 +785,8 @@ class AudioEngine {
   /**
    * Directly sets the time-stretch ratio (targetBPM / originalBPM)
    */
-  public setTimeStretchRatio(deckId: 'A' | 'B', ratio: number) {
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+  public setTimeStretchRatio(deckId: 'A' | 'B' | 'C' | 'D', ratio: number) {
+    const deck = this.getDeck(deckId);
     const current = this.getCurrentTime(deckId);
     deck.timeStretchRatio = Math.max(0.25, Math.min(4.0, ratio));
 
@@ -762,8 +807,8 @@ class AudioEngine {
   /**
    * Sets processing quality for the deck ('fast' | 'balanced' | 'high')
    */
-  public setTimeStretchQuality(deckId: 'A' | 'B', quality: TimeStretchQuality) {
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+  public setTimeStretchQuality(deckId: 'A' | 'B' | 'C' | 'D', quality: TimeStretchQuality) {
+    const deck = this.getDeck(deckId);
     deck.timeStretchQuality = quality;
     deck.timeStretchNode.setQuality(quality);
   }
@@ -771,8 +816,8 @@ class AudioEngine {
   /**
    * Toggles or sets musical Key Lock / Master Tempo on the deck
    */
-  public setKeyLock(deckId: 'A' | 'B', enabled: boolean) {
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+  public setKeyLock(deckId: 'A' | 'B' | 'C' | 'D', enabled: boolean) {
+    const deck = this.getDeck(deckId);
     deck.keyLock = enabled;
     deck.timeStretchNode.setKeyLock(enabled);
 
@@ -788,8 +833,8 @@ class AudioEngine {
   /**
    * Shifts musical pitch in semitones (-24 to +24) independently of tempo
    */
-  public setPitchShift(deckId: 'A' | 'B', semitones: number) {
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+  public setPitchShift(deckId: 'A' | 'B' | 'C' | 'D', semitones: number) {
+    const deck = this.getDeck(deckId);
     deck.pitchShiftSemitones = semitones;
     deck.timeStretchNode.setPitchShift(semitones);
   }
@@ -797,8 +842,8 @@ class AudioEngine {
   /**
    * Returns current time-stretch and key lock state for the deck
    */
-  public getTimeStretchInfo(deckId: 'A' | 'B') {
-    const deck = deckId === 'A' ? this.deckA : this.deckB;
+  public getTimeStretchInfo(deckId: 'A' | 'B' | 'C' | 'D') {
+    const deck = this.getDeck(deckId);
     return {
       targetBpm: deck.targetBpm,
       originalBpm: deck.track?.bpm || null,
@@ -812,12 +857,14 @@ class AudioEngine {
   }
 
   /**
-   * Retrieves the modular effect chain for Deck A, Deck B, or Master bus
+   * Retrieves the modular effect chain for Deck A, B, C, D, or Master bus
    */
-  public getEffectChain(target: 'A' | 'B' | 'master'): EffectChain {
+  public getEffectChain(target: 'A' | 'B' | 'C' | 'D' | 'master'): EffectChain {
     this.init();
     if (target === 'A') return this.deckA.effectChain;
     if (target === 'B') return this.deckB.effectChain;
+    if (target === 'C') return this.deckC.effectChain;
+    if (target === 'D') return this.deckD.effectChain;
     return this.masterEffectChain!;
   }
 
@@ -826,7 +873,7 @@ class AudioEngine {
    */
   public applyTransitionPreset(
     preset: TransitionPresetName,
-    target: 'A' | 'B' | 'master',
+    target: 'A' | 'B' | 'C' | 'D' | 'master',
     duration?: number,
     options?: TransitionPresetOptions
   ): void {
@@ -837,7 +884,7 @@ class AudioEngine {
   /**
    * Resets effects to clean pass-through
    */
-  public resetEffects(target?: 'A' | 'B' | 'master'): void {
+  public resetEffects(target?: 'A' | 'B' | 'C' | 'D' | 'master'): void {
     if (!this.isInitialized) return;
     if (!target) {
       this.effectsManager.resetAll();
@@ -845,6 +892,10 @@ class AudioEngine {
       this.deckA?.effectChain?.resetAll();
     } else if (target === 'B') {
       this.deckB?.effectChain?.resetAll();
+    } else if (target === 'C') {
+      this.deckC?.effectChain?.resetAll();
+    } else if (target === 'D') {
+      this.deckD?.effectChain?.resetAll();
     } else {
       this.masterEffectChain?.resetAll();
     }

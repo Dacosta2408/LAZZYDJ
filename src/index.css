@@ -114,6 +114,26 @@ input[type=range]:focus {
   --deck-accent-bright: #fdba74;
 }
 
+.deck--c {
+  --deck-accent: #10b981;
+  --deck-accent-rgb: 16, 185, 129;
+  --deck-accent-hover: #34d399;
+  --deck-accent-glow: rgba(16, 185, 129, 0.45);
+  --deck-accent-bg: rgba(16, 185, 129, 0.07);
+  --deck-accent-border: rgba(16, 185, 129, 0.35);
+  --deck-accent-bright: #6ee7b7;
+}
+
+.deck--d {
+  --deck-accent: #a855f7;
+  --deck-accent-rgb: 168, 85, 247;
+  --deck-accent-hover: #c084fc;
+  --deck-accent-glow: rgba(168, 85, 247, 0.45);
+  --deck-accent-bg: rgba(168, 85, 247, 0.07);
+  --deck-accent-border: rgba(168, 85, 247, 0.35);
+  --deck-accent-bright: #d8b4fe;
+}
+
 /* Active and Subdued Deck Elevation */
 .deck--active {
   border-color: var(--deck-accent) !important;

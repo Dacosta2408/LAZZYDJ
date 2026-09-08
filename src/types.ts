@@ -24,7 +24,7 @@ export interface Track {
 }
 
 export interface DeckState {
-  deckId: 'A' | 'B';
+  deckId: 'A' | 'B' | 'C' | 'D';
   track: Track | null;
   isPlaying: boolean;
   currentTime: number;
@@ -49,6 +49,7 @@ export interface DeckState {
   loopEnd: number;
   hotCues: Array<{ id: number; time: number; label: string; color: string } | null>;
   cuePoint: number;
+  crossfaderAssign?: 'A' | 'B' | 'THRU';
   stems: {
     drums: number; // 0 to 1
     bass: number; // 0 to 1
@@ -78,7 +79,7 @@ export interface AutoMixConfig {
   activeTransition: boolean;
   transitionProgress: number; // 0 to 1
   statusText: string;
-  targetDeck: 'A' | 'B';
+  targetDeck: 'A' | 'B' | 'C' | 'D';
 }
 
 // Re-export AutomixEngine types
@@ -126,3 +127,29 @@ export interface AudioEngineStats {
 }
 
 export type WorkspaceMode = 'two-deck' | 'four-deck' | 'automix';
+
+// Web MIDI mapping and controller types
+export type MidiAction =
+  | 'deckA.playPause' | 'deckA.cue' | 'deckA.sync' | 'deckA.pitch' | 'deckA.jog'
+  | 'deckB.playPause' | 'deckB.cue' | 'deckB.sync' | 'deckB.pitch' | 'deckB.jog'
+  | 'deckC.playPause' | 'deckC.cue' | 'deckC.sync' | 'deckC.pitch' | 'deckC.jog'
+  | 'deckD.playPause' | 'deckD.cue' | 'deckD.sync' | 'deckD.pitch' | 'deckD.jog'
+  | 'mixer.channelA.volume' | 'mixer.channelB.volume'
+  | 'mixer.channelC.volume' | 'mixer.channelD.volume'
+  | 'mixer.crossfader'
+  | 'automix.start' | 'automix.pauseResume' | 'automix.stop' | 'automix.skip';
+
+export interface MidiMapping {
+  action: MidiAction;
+  channel: number; // 1-16 (or 0 for any)
+  messageType: 'noteon' | 'controlchange';
+  controlNumber: number; // Note # or CC #
+}
+
+export interface MidiDeviceInfo {
+  id: string;
+  name: string;
+  manufacturer?: string;
+  state: string;
+  connection: string;
+}

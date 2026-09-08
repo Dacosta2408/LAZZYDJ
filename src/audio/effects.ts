@@ -1519,6 +1519,8 @@ export class EffectsManager {
   private ctx: AudioContext | null = null;
   public deckAChain: EffectChain | null = null;
   public deckBChain: EffectChain | null = null;
+  public deckCChain: EffectChain | null = null;
+  public deckDChain: EffectChain | null = null;
   public masterChain: EffectChain | null = null;
   public presets: TransitionPresets | null = null;
 
@@ -1533,6 +1535,8 @@ export class EffectsManager {
     // Initialize individual chains
     this.deckAChain = new EffectChain(ctx);
     this.deckBChain = new EffectChain(ctx);
+    this.deckCChain = new EffectChain(ctx);
+    this.deckDChain = new EffectChain(ctx);
     this.masterChain = new EffectChain(ctx);
     this.presets = new TransitionPresets(ctx);
   }
@@ -1542,7 +1546,7 @@ export class EffectsManager {
    */
   public applyPreset(
     preset: TransitionPresetName,
-    target: 'A' | 'B' | 'master' | EffectChain,
+    target: 'A' | 'B' | 'C' | 'D' | 'master' | EffectChain,
     duration: number = 8.0,
     options: TransitionPresetOptions = {}
   ): void {
@@ -1555,6 +1559,10 @@ export class EffectsManager {
       chain = this.deckAChain;
     } else if (target === 'B') {
       chain = this.deckBChain;
+    } else if (target === 'C') {
+      chain = this.deckCChain;
+    } else if (target === 'D') {
+      chain = this.deckDChain;
     } else if (target === 'master') {
       chain = this.masterChain;
     }
@@ -1564,23 +1572,33 @@ export class EffectsManager {
     }
   }
 
-  public resetDeck(deckId: 'A' | 'B'): void {
-    const chain = deckId === 'A' ? this.deckAChain : this.deckBChain;
+  public resetDeck(deckId: 'A' | 'B' | 'C' | 'D'): void {
+    let chain: EffectChain | null = null;
+    if (deckId === 'A') chain = this.deckAChain;
+    else if (deckId === 'B') chain = this.deckBChain;
+    else if (deckId === 'C') chain = this.deckCChain;
+    else if (deckId === 'D') chain = this.deckDChain;
     if (chain) chain.resetAll();
   }
 
   public resetAll(): void {
     this.deckAChain?.resetAll();
     this.deckBChain?.resetAll();
+    this.deckCChain?.resetAll();
+    this.deckDChain?.resetAll();
     this.masterChain?.resetAll();
   }
 
   public dispose(): void {
     this.deckAChain?.dispose();
     this.deckBChain?.dispose();
+    this.deckCChain?.dispose();
+    this.deckDChain?.dispose();
     this.masterChain?.dispose();
     this.deckAChain = null;
     this.deckBChain = null;
+    this.deckCChain = null;
+    this.deckDChain = null;
     this.masterChain = null;
     this.presets = null;
   }

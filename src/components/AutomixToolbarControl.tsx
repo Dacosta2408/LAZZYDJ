@@ -13,7 +13,8 @@ import {
   Music,
   CheckCircle2,
   SlidersHorizontal,
-  X
+  X,
+  Square
 } from 'lucide-react';
 import { scoreGenreCompatibility } from '../utils/genreAnalysis';
 import { scoreCompatibility } from '../audio/harmonicMixing';
@@ -48,6 +49,7 @@ export interface AutomixToolbarControlProps {
   onPause: () => void;
   onResume: () => void;
   onSkip: () => void;
+  onStop?: () => void;
   onTransitionModeChange: (mode: MiniTransitionMode) => void;
   className?: string;
   isExpanded?: boolean;
@@ -70,6 +72,7 @@ export const AutomixToolbarControl: React.FC<AutomixToolbarControlProps> = ({
   onPause,
   onResume,
   onSkip,
+  onStop,
   onTransitionModeChange,
   className = '',
   isExpanded: controlledExpanded,
@@ -256,6 +259,20 @@ export const AutomixToolbarControl: React.FC<AutomixToolbarControlProps> = ({
             <SkipForward className="w-2.5 h-2.5" />
             <span className="hidden sm:inline">SKIP</span>
           </button>
+
+          {/* Explicit Stop Automix Button */}
+          {onStop && (
+            <button
+              id="btn-automix-toolbar-stop"
+              type="button"
+              onClick={onStop}
+              className="px-2 py-0.5 bg-rose-950/80 hover:bg-rose-900 text-rose-300 hover:text-white border border-rose-700/80 rounded text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+              title="Stop Automix & return to manual deck control"
+            >
+              <Square className="w-2.5 h-2.5 fill-current" />
+              <span className="hidden sm:inline">STOP</span>
+            </button>
+          )}
         </div>
       </div>
 

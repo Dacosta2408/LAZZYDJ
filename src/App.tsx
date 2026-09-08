@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle, X, Radio, Layers, Volume2, Square, Disc3 } from 'lucide-react';
 import { DeckState, Track, Playlist, AutoMixConfig, AudioEngineStats, WorkspaceMode } from './types';
 import { audioEngine } from './audio/audioEngine';
 import { getInitialDemoTracks } from './audio/synthesizer';
@@ -12,11 +12,56 @@ import { MiniTransitionMode, MiniAutomixState } from './components/MiniControlle
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { generateSmartRandomQueue } from './utils/smartAutomixQueue';
 import { useAutomix } from './hooks/useAutomix';
+import { useMidiController } from './hooks/useMidiController';
+import { MidiModal } from './components/MidiModal';
+import { AutomixPanel } from './components/AutomixPanel';
+
+function createInitialDeckState(deckId: 'A' | 'B' | 'C' | 'D', key: string, camelotKey: string): DeckState {
+  return {
+    deckId,
+    track: null,
+    isPlaying: false,
+    currentTime: 0,
+    duration: 64,
+    bpm: 126,
+    originalBpm: 126,
+    tempoPitch: 0,
+    key,
+    camelotKey,
+    originalKey: key,
+    keyLock: true,
+    syncActive: false,
+    volume: 1.0,
+    gain: 1.0,
+    eqHigh: 0,
+    eqMid: 0,
+    eqLow: 0,
+    filter: 0,
+    loopActive: false,
+    loopLength: 4,
+    loopStart: 0,
+    loopEnd: 0,
+    hotCues: [null, null, null, null],
+    cuePoint: 0,
+    stems: {
+      drums: 1.0,
+      bass: 1.0,
+      vocals: 1.0,
+      drumsMute: false,
+      bassMute: false,
+      vocalsMute: false,
+      drumsSolo: false,
+      bassSolo: false,
+      vocalsSolo: false,
+    },
+    vuMeter: { left: 0, right: 0 },
+  };
+}
 
 export default function App() {
   const [isEngineReady, setIsEngineReady] = useState(false);
   const [masterVolume, setMasterVolume] = useState(0.9);
-  const [crossfader, setCrossfader] = useState(0); // -1 (A) to +1 (B)
+  const [crossfader, setCrossfader] = useState(0); // -1 (A/C) to +1 (B/D)
 
   // Audio latency stats
   const [latencyStats, setLatencyStats] = useState<AudioEngineStats>({
@@ -38,6 +83,7 @@ export default function App() {
   // Workspace Mode (2 Deck, 4 Deck, Automix)
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('two-deck');
   const [automixNotice, setAutomixNotice] = useState<string | null>(null);
+  const [isMidiModalOpen, setIsMidiModalOpen] = useState(false);
 
   // Master Stereo Output VU & Clipping Meter
   const [masterVu, setMasterVu] = useState<{ left: number; right: number; isClipping: boolean }>({
@@ -46,90 +92,27 @@ export default function App() {
     isClipping: false,
   });
 
+  // Crossfader Assignment for 4 Decks
+  const [crossfaderAssign, setCrossfaderAssign] = useState<{
+    A: 'A' | 'B' | 'THRU';
+    B: 'A' | 'B' | 'THRU';
+    C: 'A' | 'B' | 'THRU';
+    D: 'A' | 'B' | 'THRU';
+  }>({
+    A: 'A',
+    B: 'B',
+    C: 'A',
+    D: 'B',
+  });
+
   // Automix Engine integration hook
   const automixHook = useAutomix();
 
-  // Deck A State
-  const [deckA, setDeckA] = useState<DeckState>({
-    deckId: 'A',
-    track: null,
-    isPlaying: false,
-    currentTime: 0,
-    duration: 64,
-    bpm: 126,
-    originalBpm: 126,
-    tempoPitch: 0,
-    key: 'Am',
-    camelotKey: '8A',
-    originalKey: 'Am',
-    keyLock: true,
-    syncActive: false,
-    volume: 1.0,
-    gain: 1.0,
-    eqHigh: 0,
-    eqMid: 0,
-    eqLow: 0,
-    filter: 0,
-    loopActive: false,
-    loopLength: 4,
-    loopStart: 0,
-    loopEnd: 0,
-    hotCues: [null, null, null, null],
-    cuePoint: 0,
-    stems: {
-      drums: 1.0,
-      bass: 1.0,
-      vocals: 1.0,
-      drumsMute: false,
-      bassMute: false,
-      vocalsMute: false,
-      drumsSolo: false,
-      bassSolo: false,
-      vocalsSolo: false,
-    },
-    vuMeter: { left: 0, right: 0 },
-  });
-
-  // Deck B State
-  const [deckB, setDeckB] = useState<DeckState>({
-    deckId: 'B',
-    track: null,
-    isPlaying: false,
-    currentTime: 0,
-    duration: 64,
-    bpm: 126,
-    originalBpm: 126,
-    tempoPitch: 0,
-    key: 'C',
-    camelotKey: '8B',
-    originalKey: 'C',
-    keyLock: true,
-    syncActive: false,
-    volume: 1.0,
-    gain: 1.0,
-    eqHigh: 0,
-    eqMid: 0,
-    eqLow: 0,
-    filter: 0,
-    loopActive: false,
-    loopLength: 4,
-    loopStart: 0,
-    loopEnd: 0,
-    hotCues: [null, null, null, null],
-    cuePoint: 0,
-    stems: {
-      drums: 1.0,
-      bass: 1.0,
-      vocals: 1.0,
-      drumsMute: false,
-      bassMute: false,
-      vocalsMute: false,
-      drumsSolo: false,
-      bassSolo: false,
-      vocalsSolo: false,
-    },
-    vuMeter: { left: 0, right: 0 },
-  });
+  // 4 Decks State (Deck A, B, C, D)
+  const [deckA, setDeckA] = useState<DeckState>(() => createInitialDeckState('A', 'Am', '8A'));
+  const [deckB, setDeckB] = useState<DeckState>(() => createInitialDeckState('B', 'C', '8B'));
+  const [deckC, setDeckC] = useState<DeckState>(() => createInitialDeckState('C', 'Em', '9A'));
+  const [deckD, setDeckD] = useState<DeckState>(() => createInitialDeckState('D', 'G', '9B'));
 
   // Automix Configuration
   const [automix, setAutomix] = useState<AutoMixConfig>({
@@ -144,6 +127,28 @@ export default function App() {
     statusText: 'Engine Ready',
     targetDeck: 'B',
   });
+
+  // Library view size state
+  const [isLibraryMaximized, setIsLibraryMaximized] = useState(false);
+
+  // Helper to set state by deckId polymorphically
+  const setDeckState = useCallback((deckId: 'A' | 'B' | 'C' | 'D', updater: (prev: DeckState) => DeckState) => {
+    switch (deckId) {
+      case 'A': setDeckA(updater); break;
+      case 'B': setDeckB(updater); break;
+      case 'C': setDeckC(updater); break;
+      case 'D': setDeckD(updater); break;
+    }
+  }, []);
+
+  const getDeckState = useCallback((deckId: 'A' | 'B' | 'C' | 'D') => {
+    switch (deckId) {
+      case 'A': return deckA;
+      case 'B': return deckB;
+      case 'C': return deckC;
+      case 'D': return deckD;
+    }
+  }, [deckA, deckB, deckC, deckD]);
 
   // Initialize engine & load studio demo tracks
   useEffect(() => {
@@ -163,12 +168,16 @@ export default function App() {
     ];
     setPlaylists(initialPlaylists);
 
-    // Pre-load Deck A & Deck B
+    // Pre-load Decks A, B, C, D
     const trackA = demoTracks[0];
     const trackB = demoTracks[1];
+    const trackC = demoTracks[2] || demoTracks[0];
+    const trackD = demoTracks[3] || demoTracks[1];
 
     audioEngine.loadTrack('A', trackA);
     audioEngine.loadTrack('B', trackB);
+    audioEngine.loadTrack('C', trackC);
+    audioEngine.loadTrack('D', trackD);
 
     setDeckA((prev) => ({
       ...prev,
@@ -190,6 +199,28 @@ export default function App() {
       key: trackB.key,
       camelotKey: trackB.camelotKey,
       originalKey: trackB.key,
+    }));
+
+    setDeckC((prev) => ({
+      ...prev,
+      track: trackC,
+      duration: trackC.duration,
+      bpm: trackC.bpm,
+      originalBpm: trackC.bpm,
+      key: trackC.key,
+      camelotKey: trackC.camelotKey,
+      originalKey: trackC.key,
+    }));
+
+    setDeckD((prev) => ({
+      ...prev,
+      track: trackD,
+      duration: trackD.duration,
+      bpm: trackD.bpm,
+      originalBpm: trackD.bpm,
+      key: trackD.key,
+      camelotKey: trackD.camelotKey,
+      originalKey: trackD.key,
     }));
 
     const lat = audioEngine.getLatencyInfo();
@@ -215,56 +246,78 @@ export default function App() {
     audioEngine.updateCrossfader(crossfader);
   }, [crossfader]);
 
-  // Real-time animation loop: updates current playback times and handles automix transition
+  // Handle Crossfader Assign Change for 4 Decks
+  const handleCrossfaderAssignChange = useCallback((deckId: 'A' | 'B' | 'C' | 'D', assign: 'A' | 'B' | 'THRU') => {
+    setCrossfaderAssign((prev) => ({ ...prev, [deckId]: assign }));
+    audioEngine.setCrossfaderAssignment(deckId, assign);
+  }, []);
+
+  // Real-time animation loop: updates current playback times and VU meters for all 4 decks
   const automixStartTimeRef = useRef<number | null>(null);
 
   useEffect(() => {
     let animId: number;
 
     const tick = () => {
+      // 1. Deck A
       const timeA = audioEngine.getCurrentTime('A');
-      const timeB = audioEngine.getCurrentTime('B');
       const vuA = audioEngine.getDeckVu('A');
-      const vuB = audioEngine.getDeckVu('B');
-      const mVu = audioEngine.getMasterVu();
-
-      setMasterVu(mVu);
-
-      // Update Deck A time & VU
       setDeckA((prev) => {
         let loopTime = timeA;
-        if (prev.loopActive && prev.loopLength > 0 && prev.isPlaying) {
-          const beatSec = 60 / prev.bpm;
-          const loopDur = prev.loopLength * beatSec;
-          if (timeA >= prev.loopStart + loopDur) {
+        if (prev.loopActive && prev.loopEnd > prev.loopStart) {
+          if (timeA >= prev.loopEnd) {
             audioEngine.seek('A', prev.loopStart);
             loopTime = prev.loopStart;
           }
         }
-        return {
-          ...prev,
-          currentTime: loopTime,
-          vuMeter: vuA,
-        };
+        return { ...prev, currentTime: loopTime, vuMeter: vuA };
       });
 
-      // Update Deck B time & VU
+      // 2. Deck B
+      const timeB = audioEngine.getCurrentTime('B');
+      const vuB = audioEngine.getDeckVu('B');
       setDeckB((prev) => {
         let loopTime = timeB;
-        if (prev.loopActive && prev.loopLength > 0 && prev.isPlaying) {
-          const beatSec = 60 / prev.bpm;
-          const loopDur = prev.loopLength * beatSec;
-          if (timeB >= prev.loopStart + loopDur) {
+        if (prev.loopActive && prev.loopEnd > prev.loopStart) {
+          if (timeB >= prev.loopEnd) {
             audioEngine.seek('B', prev.loopStart);
             loopTime = prev.loopStart;
           }
         }
-        return {
-          ...prev,
-          currentTime: loopTime,
-          vuMeter: vuB,
-        };
+        return { ...prev, currentTime: loopTime, vuMeter: vuB };
       });
+
+      // 3. Deck C
+      const timeC = audioEngine.getCurrentTime('C');
+      const vuC = audioEngine.getDeckVu('C');
+      setDeckC((prev) => {
+        let loopTime = timeC;
+        if (prev.loopActive && prev.loopEnd > prev.loopStart) {
+          if (timeC >= prev.loopEnd) {
+            audioEngine.seek('C', prev.loopStart);
+            loopTime = prev.loopStart;
+          }
+        }
+        return { ...prev, currentTime: loopTime, vuMeter: vuC };
+      });
+
+      // 4. Deck D
+      const timeD = audioEngine.getCurrentTime('D');
+      const vuD = audioEngine.getDeckVu('D');
+      setDeckD((prev) => {
+        let loopTime = timeD;
+        if (prev.loopActive && prev.loopEnd > prev.loopStart) {
+          if (timeD >= prev.loopEnd) {
+            audioEngine.seek('D', prev.loopStart);
+            loopTime = prev.loopStart;
+          }
+        }
+        return { ...prev, currentTime: loopTime, vuMeter: vuD };
+      });
+
+      // Master Stereo Output VU & Clipping Meter
+      const masterMeter = audioEngine.getMasterVu();
+      setMasterVu(masterMeter);
 
       // Automix Transition Processing
       if (automix.activeTransition) {
@@ -286,16 +339,13 @@ export default function App() {
         const currentX = startX + (targetX - startX) * progress;
         setCrossfader(currentX);
 
-        // Creative Stems Transition Handling (User requirement: stems separation to isolate drums, bass, vocals)
+        // Creative Stems Transition Handling
         if (automix.transitionStyle === 'stem_swap') {
-          // Halfway through (at the drop / phrase peak), swap basslines!
           if (automix.targetDeck === 'B') {
             if (progress >= 0.5) {
-              // Cut Deck A bass, introduce Deck B bass at 100%
               audioEngine.setStemLevels('A', { ...deckA.stems, bass: 0 });
               audioEngine.setStemLevels('B', { ...deckB.stems, bass: 1.0 });
             } else {
-              // Incoming deck drums fade in
               audioEngine.setStemLevels('B', { ...deckB.stems, drums: progress * 2 });
             }
           } else {
@@ -312,11 +362,7 @@ export default function App() {
         if (progress >= 1.0) {
           const outgoingDeckId = automix.targetDeck === 'B' ? 'A' : 'B';
           audioEngine.pause(outgoingDeckId);
-          if (outgoingDeckId === 'A') {
-            setDeckA((d) => ({ ...d, isPlaying: false }));
-          } else {
-            setDeckB((d) => ({ ...d, isPlaying: false }));
-          }
+          setDeckState(outgoingDeckId, (d) => ({ ...d, isPlaying: false }));
 
           // Reset stem levels to normal
           audioEngine.setStemLevels('A', deckA.stems);
@@ -337,266 +383,195 @@ export default function App() {
 
     animId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animId);
-  }, [automix, deckA.bpm, deckA.stems, deckB.bpm, deckB.stems]);
+  }, [automix, deckA.bpm, deckA.stems, deckB.bpm, deckB.stems, setDeckState]);
 
-  // Deck Controls Handlers
-  const handlePlayPause = useCallback((deckId: 'A' | 'B') => {
-    const isA = deckId === 'A';
-    const deck = isA ? deckA : deckB;
+  // Deck Controls Handlers (A, B, C, D)
+  const handlePlayPause = useCallback((deckId: 'A' | 'B' | 'C' | 'D') => {
+    const deck = getDeckState(deckId);
 
     if (deck.isPlaying) {
       audioEngine.pause(deckId);
-      if (isA) setDeckA((d) => ({ ...d, isPlaying: false }));
-      else setDeckB((d) => ({ ...d, isPlaying: false }));
+      setDeckState(deckId, (d) => ({ ...d, isPlaying: false }));
     } else {
       audioEngine.play(deckId);
-      if (isA) setDeckA((d) => ({ ...d, isPlaying: true }));
-      else setDeckB((d) => ({ ...d, isPlaying: true }));
+      setDeckState(deckId, (d) => ({ ...d, isPlaying: true }));
     }
-  }, [deckA, deckB]);
+  }, [getDeckState, setDeckState]);
 
-  const handleCue = useCallback((deckId: 'A' | 'B') => {
-    const isA = deckId === 'A';
-    const deck = isA ? deckA : deckB;
+  const handleCue = useCallback((deckId: 'A' | 'B' | 'C' | 'D') => {
+    const deck = getDeckState(deckId);
+
     if (deck.isPlaying) {
       audioEngine.pause(deckId);
       audioEngine.seek(deckId, deck.cuePoint);
-      if (isA) setDeckA((d) => ({ ...d, isPlaying: false, currentTime: deck.cuePoint }));
-      else setDeckB((d) => ({ ...d, isPlaying: false, currentTime: deck.cuePoint }));
+      setDeckState(deckId, (d) => ({ ...d, isPlaying: false, currentTime: d.cuePoint }));
     } else {
-      // Set cue point at current position
-      if (isA) setDeckA((d) => ({ ...d, cuePoint: d.currentTime }));
-      else setDeckB((d) => ({ ...d, cuePoint: d.currentTime }));
+      audioEngine.seek(deckId, deck.cuePoint);
+      setDeckState(deckId, (d) => ({ ...d, currentTime: d.cuePoint }));
     }
-  }, [deckA, deckB]);
+  }, [getDeckState, setDeckState]);
 
-  const handleSync = useCallback((deckId: 'A' | 'B') => {
-    const targetDeckId = deckId === 'A' ? 'A' : 'B';
+  const handleSync = useCallback((deckId: 'A' | 'B' | 'C' | 'D') => {
+    // Determine master deck to sync to (Deck A or Deck B)
     const masterDeck = deckId === 'A' ? deckB : deckA;
+    if (!masterDeck.track) return;
 
-    // Match BPM
     const targetBpm = masterDeck.bpm;
-    const targetOriginalBpm = (deckId === 'A' ? deckA : deckB).originalBpm;
-    const pitchDelta = ((targetBpm - targetOriginalBpm) / targetOriginalBpm) * 100;
-    const rate = targetBpm / targetOriginalBpm;
+    const targetKey = masterDeck.key;
+    const targetCamelot = masterDeck.camelotKey;
 
-    audioEngine.setPlaybackRate(targetDeckId, rate);
-
-    // Phase alignment: align downbeat phase
-    const masterBeatDur = 60 / masterDeck.bpm;
-    const currentPhase = masterDeck.currentTime % masterBeatDur;
-    const currentPos = audioEngine.getCurrentTime(targetDeckId);
-    const alignedPos = Math.floor(currentPos / masterBeatDur) * masterBeatDur + currentPhase;
-    audioEngine.seek(targetDeckId, alignedPos);
-
-    if (targetDeckId === 'A') {
-      setDeckA((d) => ({
-        ...d,
-        bpm: targetBpm,
-        tempoPitch: pitchDelta,
-        syncActive: true,
-      }));
-    } else {
-      setDeckB((d) => ({
-        ...d,
-        bpm: targetBpm,
-        tempoPitch: pitchDelta,
-        syncActive: true,
-      }));
-    }
-  }, [deckA, deckB]);
-
-  const handlePitchChange = useCallback((deckId: 'A' | 'B', pitchPercent: number) => {
-    const isA = deckId === 'A';
-    const origBpm = isA ? deckA.originalBpm : deckB.originalBpm;
-    const newBpm = origBpm * (1 + pitchPercent / 100);
-    const rate = 1 + pitchPercent / 100;
-
+    const currentDeck = getDeckState(deckId);
+    const rate = targetBpm / (currentDeck.originalBpm || currentDeck.bpm);
     audioEngine.setPlaybackRate(deckId, rate);
 
-    if (isA) {
-      setDeckA((d) => ({ ...d, tempoPitch: pitchPercent, bpm: newBpm, syncActive: false }));
-    } else {
-      setDeckB((d) => ({ ...d, tempoPitch: pitchPercent, bpm: newBpm, syncActive: false }));
+    setDeckState(deckId, (d) => ({
+      ...d,
+      syncActive: !d.syncActive,
+      bpm: targetBpm,
+      tempoPitch: ((targetBpm - d.originalBpm) / d.originalBpm) * 100,
+      key: targetKey,
+      camelotKey: targetCamelot,
+    }));
+  }, [deckA, deckB, getDeckState, setDeckState]);
+
+  const handlePitchChange = useCallback((deckId: 'A' | 'B' | 'C' | 'D', pitchPercent: number) => {
+    const rate = 1 + pitchPercent / 100;
+    audioEngine.setPlaybackRate(deckId, rate);
+
+    setDeckState(deckId, (d) => ({
+      ...d,
+      tempoPitch: pitchPercent,
+      bpm: d.originalBpm * rate,
+    }));
+  }, [setDeckState]);
+
+  const handlePitchNudge = useCallback((deckId: 'A' | 'B' | 'C' | 'D', amount: number) => {
+    const deck = getDeckState(deckId);
+    const newPitch = Math.max(-16, Math.min(16, deck.tempoPitch + amount));
+    handlePitchChange(deckId, newPitch);
+  }, [getDeckState, handlePitchChange]);
+
+  const handleKeyLockToggle = useCallback((deckId: 'A' | 'B' | 'C' | 'D') => {
+    setDeckState(deckId, (d) => {
+      const next = !d.keyLock;
+      audioEngine.setKeyLock(deckId, next);
+      return { ...d, keyLock: next };
+    });
+  }, [setDeckState]);
+
+  const handleSetHotCue = useCallback((deckId: 'A' | 'B' | 'C' | 'D', index: number) => {
+    const deck = getDeckState(deckId);
+    const newCues = [...deck.hotCues];
+    newCues[index] = deck.currentTime;
+    setDeckState(deckId, (d) => ({ ...d, hotCues: newCues }));
+  }, [getDeckState, setDeckState]);
+
+  const handleJumpHotCue = useCallback((deckId: 'A' | 'B' | 'C' | 'D', index: number) => {
+    const deck = getDeckState(deckId);
+    const targetTime = deck.hotCues[index];
+    if (targetTime !== null && targetTime !== undefined) {
+      audioEngine.seek(deckId, targetTime);
+      setDeckState(deckId, (d) => ({ ...d, currentTime: targetTime }));
     }
-  }, [deckA.originalBpm, deckB.originalBpm]);
+  }, [getDeckState, setDeckState]);
 
-  const handlePitchNudge = useCallback((deckId: 'A' | 'B', amount: number) => {
-    const isA = deckId === 'A';
-    const currentPitch = isA ? deckA.tempoPitch : deckB.tempoPitch;
-    handlePitchChange(deckId, currentPitch + amount);
-  }, [deckA.tempoPitch, deckB.tempoPitch, handlePitchChange]);
-
-  const handleKeyLockToggle = useCallback((deckId: 'A' | 'B') => {
-    const isA = deckId === 'A';
-    const newLock = !(isA ? deckA.keyLock : deckB.keyLock);
-    audioEngine.setKeyLock(deckId, newLock);
-    if (isA) setDeckA((d) => ({ ...d, keyLock: newLock }));
-    else setDeckB((d) => ({ ...d, keyLock: newLock }));
-  }, [deckA.keyLock, deckB.keyLock]);
-
-  const handleSetHotCue = useCallback((deckId: 'A' | 'B', index: number) => {
-    const isA = deckId === 'A';
-    const time = audioEngine.getCurrentTime(deckId);
-    const colors = ['#06b6d4', '#10b981', '#f59e0b', '#ec4899'];
-    const newCue = { id: index + 1, time, label: `C${index + 1}`, color: colors[index % colors.length] };
-
-    if (isA) {
-      setDeckA((d) => {
-        const next = [...d.hotCues];
-        next[index] = newCue;
-        return { ...d, hotCues: next };
-      });
-    } else {
-      setDeckB((d) => {
-        const next = [...d.hotCues];
-        next[index] = newCue;
-        return { ...d, hotCues: next };
-      });
-    }
-  }, []);
-
-  const handleJumpHotCue = useCallback((deckId: 'A' | 'B', index: number) => {
-    const isA = deckId === 'A';
-    const cue = (isA ? deckA : deckB).hotCues[index];
-    if (cue) {
-      audioEngine.seek(deckId, cue.time);
-      if (!(isA ? deckA : deckB).isPlaying) {
-        audioEngine.play(deckId, cue.time);
-        if (isA) setDeckA((d) => ({ ...d, isPlaying: true }));
-        else setDeckB((d) => ({ ...d, isPlaying: true }));
-      }
-    }
-  }, [deckA, deckB]);
-
-  const handleToggleLoop = useCallback((deckId: 'A' | 'B') => {
-    const isA = deckId === 'A';
-    const deck = isA ? deckA : deckB;
-    const current = audioEngine.getCurrentTime(deckId);
-    const beatSec = 60 / deck.bpm;
+  const handleToggleLoop = useCallback((deckId: 'A' | 'B' | 'C' | 'D') => {
+    const deck = getDeckState(deckId);
+    const current = deck.currentTime;
+    const beatSec = 60 / (deck.bpm || 120);
     const loopDur = deck.loopLength * beatSec;
 
-    if (isA) {
-      setDeckA((d) => ({
-        ...d,
-        loopActive: !d.loopActive,
-        loopStart: current,
-        loopEnd: current + loopDur,
-      }));
-    } else {
-      setDeckB((d) => ({
-        ...d,
-        loopActive: !d.loopActive,
-        loopStart: current,
-        loopEnd: current + loopDur,
-      }));
-    }
-  }, [deckA, deckB]);
+    setDeckState(deckId, (d) => ({
+      ...d,
+      loopActive: !d.loopActive,
+      loopStart: !d.loopActive ? current : 0,
+      loopEnd: !d.loopActive ? current + loopDur : 0,
+    }));
+  }, [getDeckState, setDeckState]);
 
-  const handleSetLoopLength = useCallback((deckId: 'A' | 'B', beats: number) => {
-    const isA = deckId === 'A';
-    const current = audioEngine.getCurrentTime(deckId);
-    const beatSec = 60 / (isA ? deckA.bpm : deckB.bpm);
+  const handleSetLoopLength = useCallback((deckId: 'A' | 'B' | 'C' | 'D', beats: number) => {
+    const deck = getDeckState(deckId);
+    const current = deck.currentTime;
+    const beatSec = 60 / (deck.bpm || 120);
     const loopDur = beats * beatSec;
 
-    if (isA) {
-      setDeckA((d) => ({
-        ...d,
-        loopLength: beats,
-        loopActive: true,
-        loopStart: current,
-        loopEnd: current + loopDur,
-      }));
-    } else {
-      setDeckB((d) => ({
-        ...d,
-        loopLength: beats,
-        loopActive: true,
-        loopStart: current,
-        loopEnd: current + loopDur,
-      }));
-    }
-  }, [deckA.bpm, deckB.bpm]);
+    setDeckState(deckId, (d) => ({
+      ...d,
+      loopLength: beats,
+      loopActive: true,
+      loopStart: current,
+      loopEnd: current + loopDur,
+    }));
+  }, [getDeckState, setDeckState]);
 
-  const handleStemChange = useCallback((deckId: 'A' | 'B', stem: 'drums' | 'bass' | 'vocals', val: number) => {
-    const isA = deckId === 'A';
-    const targetState = isA ? deckA : deckB;
-    const newStems = { ...targetState.stems, [stem]: val };
+  const handleStemChange = useCallback((deckId: 'A' | 'B' | 'C' | 'D', stem: 'drums' | 'bass' | 'vocals', val: number) => {
+    const deck = getDeckState(deckId);
+    const newStems = { ...deck.stems, [stem]: val };
     audioEngine.setStemLevels(deckId, newStems);
+    setDeckState(deckId, (d) => ({ ...d, stems: newStems }));
+  }, [getDeckState, setDeckState]);
 
-    if (isA) setDeckA((d) => ({ ...d, stems: newStems }));
-    else setDeckB((d) => ({ ...d, stems: newStems }));
-  }, [deckA, deckB]);
-
-  const handleStemMuteToggle = useCallback((deckId: 'A' | 'B', stem: 'drums' | 'bass' | 'vocals') => {
-    const isA = deckId === 'A';
-    const targetState = isA ? deckA : deckB;
+  const handleStemMuteToggle = useCallback((deckId: 'A' | 'B' | 'C' | 'D', stem: 'drums' | 'bass' | 'vocals') => {
+    const deck = getDeckState(deckId);
     const muteKey = `${stem}Mute` as 'drumsMute' | 'bassMute' | 'vocalsMute';
-    const newStems = { ...targetState.stems, [muteKey]: !targetState.stems[muteKey] };
+    const newStems = { ...deck.stems, [muteKey]: !deck.stems[muteKey] };
     audioEngine.setStemLevels(deckId, newStems);
+    setDeckState(deckId, (d) => ({ ...d, stems: newStems }));
+  }, [getDeckState, setDeckState]);
 
-    if (isA) setDeckA((d) => ({ ...d, stems: newStems }));
-    else setDeckB((d) => ({ ...d, stems: newStems }));
-  }, [deckA, deckB]);
-
-  const handleStemSoloToggle = useCallback((deckId: 'A' | 'B', stem: 'drums' | 'bass' | 'vocals') => {
-    const isA = deckId === 'A';
-    const targetState = isA ? deckA : deckB;
+  const handleStemSoloToggle = useCallback((deckId: 'A' | 'B' | 'C' | 'D', stem: 'drums' | 'bass' | 'vocals') => {
+    const deck = getDeckState(deckId);
     const soloKey = `${stem}Solo` as 'drumsSolo' | 'bassSolo' | 'vocalsSolo';
-    const newStems = { ...targetState.stems, [soloKey]: !targetState.stems[soloKey] };
+    const newStems = { ...deck.stems, [soloKey]: !deck.stems[soloKey] };
     audioEngine.setStemLevels(deckId, newStems);
+    setDeckState(deckId, (d) => ({ ...d, stems: newStems }));
+  }, [getDeckState, setDeckState]);
 
-    if (isA) setDeckA((d) => ({ ...d, stems: newStems }));
-    else setDeckB((d) => ({ ...d, stems: newStems }));
-  }, [deckA, deckB]);
-
-  const handleEqChange = useCallback((deckId: 'A' | 'B', band: 'high' | 'mid' | 'low', val: number) => {
-    const isA = deckId === 'A';
-    const d = isA ? deckA : deckB;
+  const handleEqChange = useCallback((deckId: 'A' | 'B' | 'C' | 'D', band: 'high' | 'mid' | 'low', val: number) => {
+    const d = getDeckState(deckId);
     const high = band === 'high' ? val : d.eqHigh;
     const mid = band === 'mid' ? val : d.eqMid;
     const low = band === 'low' ? val : d.eqLow;
 
     audioEngine.setEq(deckId, high, mid, low);
-    if (isA) setDeckA((prev) => ({ ...prev, eqHigh: high, eqMid: mid, eqLow: low }));
-    else setDeckB((prev) => ({ ...prev, eqHigh: high, eqMid: mid, eqLow: low }));
-  }, [deckA, deckB]);
+    setDeckState(deckId, (prev) => ({ ...prev, eqHigh: high, eqMid: mid, eqLow: low }));
+  }, [getDeckState, setDeckState]);
 
-  const handleFilterChange = useCallback((deckId: 'A' | 'B', val: number) => {
+  const handleFilterChange = useCallback((deckId: 'A' | 'B' | 'C' | 'D', val: number) => {
     audioEngine.setFilter(deckId, val);
-    if (deckId === 'A') setDeckA((d) => ({ ...d, filter: val }));
-    else setDeckB((d) => ({ ...d, filter: val }));
-  }, []);
+    setDeckState(deckId, (d) => ({ ...d, filter: val }));
+  }, [setDeckState]);
 
-  const handleScrub = useCallback((deckId: 'A' | 'B', deltaTime: number) => {
+  const handleScrub = useCallback((deckId: 'A' | 'B' | 'C' | 'D', deltaTime: number) => {
     const current = audioEngine.getCurrentTime(deckId);
     const newTime = Math.max(0, current + deltaTime);
     audioEngine.seek(deckId, newTime);
   }, []);
 
+  const handleVolumeChange = useCallback((deckId: 'A' | 'B' | 'C' | 'D', val: number) => {
+    audioEngine.setVolume(deckId, val);
+    setDeckState(deckId, (d) => ({ ...d, volume: val }));
+  }, [setDeckState]);
+
+  const handleGainChange = useCallback((deckId: 'A' | 'B' | 'C' | 'D', val: number) => {
+    setDeckState(deckId, (d) => ({ ...d, gain: val }));
+  }, [setDeckState]);
+
   // Automix Trigger
   const handleTriggerAutomix = useCallback(() => {
-    // Determine target deck: if Deck A is playing and crossfader <= 0, target is Deck B
     const target = crossfader <= 0 ? 'B' : 'A';
     const source = target === 'B' ? 'A' : 'B';
     const targetDeckState = target === 'B' ? deckB : deckA;
     const sourceDeckState = target === 'B' ? deckA : deckB;
 
-    // Start target deck if not playing
     if (!targetDeckState.isPlaying) {
-      // Auto-sync tempo if enabled
       if (automix.autoSyncTempo) {
         const rate = sourceDeckState.bpm / targetDeckState.originalBpm;
         audioEngine.setPlaybackRate(target, rate);
-        if (target === 'B') {
-          setDeckB((d) => ({ ...d, bpm: sourceDeckState.bpm }));
-        } else {
-          setDeckA((d) => ({ ...d, bpm: sourceDeckState.bpm }));
-        }
+        setDeckState(target, (d) => ({ ...d, bpm: sourceDeckState.bpm }));
       }
       audioEngine.play(target);
-      if (target === 'B') setDeckB((d) => ({ ...d, isPlaying: true }));
-      else setDeckA((d) => ({ ...d, isPlaying: true }));
+      setDeckState(target, (d) => ({ ...d, isPlaying: true }));
     }
 
     automixStartTimeRef.current = performance.now();
@@ -607,7 +582,7 @@ export default function App() {
       transitionProgress: 0,
       statusText: `Transitioning to Deck ${target} via ${prev.transitionStyle}...`,
     }));
-  }, [crossfader, deckA, deckB, automix.autoSyncTempo]);
+  }, [crossfader, deckA, deckB, automix.autoSyncTempo, setDeckState]);
 
   const handleCancelAutomix = useCallback(() => {
     automixStartTimeRef.current = null;
@@ -619,37 +594,43 @@ export default function App() {
     }));
   }, []);
 
-  // Library & File System Operations (Hard Drive Audio Decoding)
-  const handleLoadTrackToDeck = useCallback((deckId: 'A' | 'B', track: Track) => {
-    audioEngine.loadTrack(deckId, track);
-    if (deckId === 'A') {
-      setDeckA((d) => ({
-        ...d,
-        track,
-        duration: track.duration,
-        bpm: track.bpm,
-        originalBpm: track.bpm,
-        key: track.key,
-        camelotKey: track.camelotKey,
-        originalKey: track.key,
-        currentTime: 0,
-        isPlaying: false,
-      }));
-    } else {
-      setDeckB((d) => ({
-        ...d,
-        track,
-        duration: track.duration,
-        bpm: track.bpm,
-        originalBpm: track.bpm,
-        key: track.key,
-        camelotKey: track.camelotKey,
-        originalKey: track.key,
-        currentTime: 0,
-        isPlaying: false,
-      }));
+  // Explicit, Idempotent Stop Automix Action
+  const handleStopAutomix = useCallback(() => {
+    if (automix.activeTransition) {
+      handleCancelAutomix();
     }
-  }, []);
+    automixHook.stopAutomix();
+    automixHook.abortTransition();
+
+    // Restore clean stem levels
+    audioEngine.setStemLevels('A', deckA.stems);
+    audioEngine.setStemLevels('B', deckB.stems);
+
+    setAutomix((prev) => ({
+      ...prev,
+      activeTransition: false,
+      transitionProgress: 0,
+      statusText: 'Automix Stopped',
+    }));
+    setAutomixNotice(null);
+  }, [automix.activeTransition, handleCancelAutomix, automixHook, deckA.stems, deckB.stems]);
+
+  // Library & File System Operations
+  const handleLoadTrackToDeck = useCallback((deckId: 'A' | 'B' | 'C' | 'D', track: Track) => {
+    audioEngine.loadTrack(deckId, track);
+    setDeckState(deckId, (d) => ({
+      ...d,
+      track,
+      duration: track.duration,
+      bpm: track.bpm,
+      originalBpm: track.bpm,
+      key: track.key,
+      camelotKey: track.camelotKey,
+      originalKey: track.key,
+      currentTime: 0,
+      isPlaying: false,
+    }));
+  }, [setDeckState]);
 
   const handleAddTracksFromFiles = useCallback(async (fileList: FileList | File[]) => {
     const files = Array.from(fileList);
@@ -676,7 +657,6 @@ export default function App() {
     }
   }, []);
 
-  // Playlist & Crate management
   const handleCreatePlaylist = useCallback((name: string, isSmart?: boolean) => {
     const newPl: Playlist = {
       id: `pl-${isSmart ? 'smart-' : 'custom-'}${Date.now()}`,
@@ -705,7 +685,6 @@ export default function App() {
     );
   }, []);
 
-  // Cloud sync simulation
   const handleCloudSync = useCallback(() => {
     setLastCloudSync(new Date().toLocaleTimeString());
     try {
@@ -715,24 +694,12 @@ export default function App() {
     }
   }, [playlists]);
 
-  // Export JSON
   const handleExportLibrary = useCallback(() => {
     const data = {
-      app: 'LazzyDJ Pro',
-      version: '3.4',
-      exportDate: new Date().toISOString(),
-      playlists: playlists.map((p) => ({
-        id: p.id,
-        name: p.name,
-        tracks: p.tracks.map((t) => ({
-          title: t.title,
-          artist: t.artist,
-          bpm: t.bpm,
-          key: t.key,
-          camelotKey: t.camelotKey,
-          genre: t.genre,
-        })),
-      })),
+      version: '2.0',
+      exportedAt: new Date().toISOString(),
+      playlists,
+      tracksCount: tracks.length,
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -741,9 +708,8 @@ export default function App() {
     a.download = `LazzyDJ_Library_Backup_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-  }, [playlists]);
+  }, [playlists, tracks.length]);
 
-  // Import JSON
   const handleImportLibrary = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -809,8 +775,10 @@ export default function App() {
     } else {
       if (deckA.isPlaying) handlePlayPause('A');
       if (deckB.isPlaying) handlePlayPause('B');
+      if (deckC.isPlaying) handlePlayPause('C');
+      if (deckD.isPlaying) handlePlayPause('D');
     }
-  }, [automix.activeTransition, deckA.isPlaying, deckB.isPlaying, handleCancelAutomix, handlePlayPause]);
+  }, [automix.activeTransition, deckA.isPlaying, deckB.isPlaying, deckC.isPlaying, deckD.isPlaying, handleCancelAutomix, handlePlayPause]);
 
   const handleMiniResume = useCallback(() => {
     handleTriggerAutomix();
@@ -832,82 +800,69 @@ export default function App() {
     }));
   }, []);
 
+  // Web MIDI Controller Integration Hook
+  const midi = useMidiController({
+    onDeckPlayPause: (deckId) => handlePlayPause(deckId),
+    onDeckCue: (deckId) => handleCue(deckId),
+    onDeckSync: (deckId) => handleSync(deckId),
+    onDeckPitch: (deckId, pitchPercent) => handlePitchChange(deckId, pitchPercent),
+    onDeckJog: (deckId, deltaSec) => handleScrub(deckId, deltaSec),
+    onMixerVolume: (deckId, vol) => handleVolumeChange(deckId, vol),
+    onCrossfader: (pos) => setCrossfader(pos),
+    onAutomixStart: () => handleTriggerAutomix(),
+    onAutomixPauseResume: () => {
+      if (miniAutomixState.isActive && !miniAutomixState.isPaused) handleMiniPause();
+      else handleMiniResume();
+    },
+    onAutomixStop: () => handleStopAutomix(),
+    onAutomixSkip: () => handleMiniSkip(),
+  });
+
   // Workspace Mode Selector Handler (2 Deck, 4 Deck, Automix)
+  // Ensures Automix is strictly and idempotently stopped when leaving Automix mode
   const handleSelectWorkspaceMode = useCallback(
     (mode: WorkspaceMode) => {
       if (mode === 'two-deck') {
         setWorkspaceMode('two-deck');
         setAutomixNotice(null);
-
-        // Safely exit Automix mode: clean stop, abort transition, restore levels
-        if (automix.activeTransition) {
-          handleCancelAutomix();
-        }
-        automixHook.stopAutomix();
-        automixHook.abortTransition();
-
-        // Restore clean stem levels
-        audioEngine.setStemLevels('A', deckA.stems);
-        audioEngine.setStemLevels('B', deckB.stems);
-
-        setAutomix((prev) => ({
-          ...prev,
-          activeTransition: false,
-          transitionProgress: 0,
-          statusText: 'Manual 2-Deck Control',
-        }));
+        handleStopAutomix();
       } else if (mode === 'four-deck') {
-        // Explain precisely which missing architecture prevents true 4-deck support
-        setAutomixNotice(
-          '4-Deck playback is coming soon: Decks C & D Web Audio routing, audio graph nodes, and quad channel faders are currently in development.'
-        );
+        // True 4-Deck Workspace is now operational with full Decks C & D routing!
+        setWorkspaceMode('four-deck');
+        setAutomixNotice(null);
+        handleStopAutomix();
       } else if (mode === 'automix') {
-        // 1. Validate that there are at least 2 usable/analyzed playlist tracks
-        const currentPlaylist =
-          playlists.find((p) => p.id === activePlaylistId) || playlists[0];
+        const currentPlaylist = playlists.find((p) => p.id === activePlaylistId) || playlists[0];
         const candidateTracks = (
           currentPlaylist?.tracks?.length ? currentPlaylist.tracks : tracks
         ).filter((t) => t && t.bpm > 0 && t.duration > 0);
 
         if (candidateTracks.length < 2) {
-          // Do not start automix. Keep user in safe non-playing state.
-          setAutomixNotice(
-            'Add at least 2 analyzed tracks to the playlist to start Automix.'
-          );
+          setAutomixNotice('Add at least 2 analyzed tracks to the playlist to start Automix.');
           return;
         }
 
         setAutomixNotice(null);
         setWorkspaceMode('automix');
 
-        // 2. Intelligent track randomization
         const activePlayingTrack = deckA.isPlaying
           ? deckA.track
           : deckB.isPlaying
           ? deckB.track
           : deckA.track;
 
-        const smartQueue = generateSmartRandomQueue(
-          candidateTracks,
-          activePlayingTrack
-        );
-
-        // 3. Set the queue into the existing AutomixEngine via hook
+        const smartQueue = generateSmartRandomQueue(candidateTracks, activePlayingTrack);
         automixHook.engine.setQueue(smartQueue);
 
-        // If Deck A doesn't have a track, load the first track
         if (!deckA.track && smartQueue.length > 0) {
           handleLoadTrackToDeck('A', smartQueue[0]);
         }
-        // If Deck B doesn't have a track, load the second track
         if (!deckB.track && smartQueue.length > 1) {
           handleLoadTrackToDeck('B', smartQueue[1]);
         }
 
-        // Start existing automix behavior
         automixHook.startAutomix();
 
-        // If neither deck is currently playing, start playing Deck A
         if (!deckA.isPlaying && !deckB.isPlaying) {
           audioEngine.play('A');
           setDeckA((d) => ({ ...d, isPlaying: true }));
@@ -919,20 +874,10 @@ export default function App() {
         }));
       }
     },
-    [
-      automix.activeTransition,
-      handleCancelAutomix,
-      automixHook,
-      deckA,
-      deckB,
-      playlists,
-      activePlaylistId,
-      tracks,
-      handleLoadTrackToDeck,
-    ]
+    [handleStopAutomix, playlists, activePlaylistId, tracks, deckA, deckB, automixHook, handleLoadTrackToDeck]
   );
 
-  // Global Automix keyboard shortcuts (Space: pause/resume, RightArrow: skip, 1-4: modes)
+  // Global Automix keyboard shortcuts
   useKeyboardShortcuts(
     {
       onTogglePlayPause: () => {
@@ -952,8 +897,8 @@ export default function App() {
   );
 
   return (
-    <div className="h-screen w-screen bg-[#07090e] text-slate-100 flex flex-col overflow-hidden select-none">
-      {/* 1. Title Bar (Header Branding, Workspace Mode Selector, Stereo Master Meter) */}
+    <div className="h-screen w-screen bg-[#07090e] text-slate-100 flex flex-col overflow-hidden select-none font-sans">
+      {/* 1. Title Bar (Header Branding, Workspace Mode Selector, Stereo Master Meter, MIDI Status) */}
       <TitleBar
         latencyMs={latencyStats.latencyMs}
         sampleRate={latencyStats.sampleRate}
@@ -967,9 +912,13 @@ export default function App() {
           automixHook.state === 'MIXING' ||
           automixHook.state === 'PLAYING'
         }
+        onStopAutomix={handleStopAutomix}
+        onOpenMidiModal={() => setIsMidiModalOpen(true)}
+        midiDeviceCount={midi.devices.length}
+        isMidiConnected={midi.isEnabled}
       />
 
-      {/* Inline Notice Banner (e.g. Automix track requirement or 4-Deck architecture explanation) */}
+      {/* Inline Notice Banner */}
       {automixNotice && (
         <div
           id="automix-inline-notice"
@@ -991,7 +940,7 @@ export default function App() {
         </div>
       )}
 
-      {/* 2. Master Waveforms (Stacked Real-Time Dual Running Waveform Canvas, Phase Lock Gauge, Collapsible) */}
+      {/* 2. Master Waveforms (Stacked Real-Time Dual Running Waveform Canvas, Collapsible) */}
       <WaveformDisplay
         deckA={deckA}
         deckB={deckB}
@@ -1002,95 +951,298 @@ export default function App() {
         onToggleVisible={() => setIsWaveformVisible((prev) => !prev)}
       />
 
-      {/* 3. Main Workstation Body: Dual Decks + Central Mixer */}
+      {/* 3. Main Workstation Body: Dynamic by Workspace Mode */}
       <div className="flex-1 flex flex-col overflow-y-auto p-2 gap-2 min-h-0">
-        <div className="flex flex-col lg:flex-row gap-2 items-stretch shrink-0">
-          {/* Deck A (Cyan Theme) */}
-          <Deck
-            deck={deckA}
-            otherDeck={deckB}
-            onPlayPause={() => handlePlayPause('A')}
-            onCue={() => handleCue('A')}
-            onSync={() => handleSync('A')}
-            onPitchChange={(val) => handlePitchChange('A', val)}
-            onPitchNudge={(amt) => handlePitchNudge('A', amt)}
-            onKeyLockToggle={() => handleKeyLockToggle('A')}
-            onSetHotCue={(idx) => handleSetHotCue('A', idx)}
-            onJumpHotCue={(idx) => handleJumpHotCue('A', idx)}
-            onToggleLoop={() => handleToggleLoop('A')}
-            onSetLoopLength={(beats) => handleSetLoopLength('A', beats)}
-            onStemChange={(stem, val) => handleStemChange('A', stem, val)}
-            onStemMuteToggle={(stem) => handleStemMuteToggle('A', stem)}
-            onStemSoloToggle={(stem) => handleStemSoloToggle('A', stem)}
-            onEqChange={(band, val) => handleEqChange('A', band, val)}
-            onFilterChange={(val) => handleFilterChange('A', val)}
-            onVolumeChange={(val) => {
-              audioEngine.setVolume('A', val);
-              setDeckA((d) => ({ ...d, volume: val }));
-            }}
-            onGainChange={(val) => setDeckA((d) => ({ ...d, gain: val }))}
-            onScrub={(dt) => handleScrub('A', dt)}
-          />
+        {isLibraryMaximized ? (
+          /* Compact Mini Bar when Library is Maximized */
+          <div className="bg-[#0b0e14] border border-slate-800 rounded-md px-3 py-1.5 flex items-center justify-between text-xs shrink-0 font-mono text-slate-300">
+            <div className="flex items-center gap-4 flex-wrap">
+              <span className="text-[11px] font-bold text-cyan-400 uppercase tracking-wider flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+                LIBRARY MAXIMIZED
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-cyan-400 font-bold text-[11px]">DECK 1 (A):</span>
+                <span className="text-slate-200 truncate max-w-[140px] font-sans">{deckA.track ? deckA.track.title : 'Empty'}</span>
+                <span className="text-[11px] text-cyan-300 font-mono">({deckA.bpm.toFixed(1)} BPM)</span>
+                {deckA.isPlaying && <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />}
+              </div>
+              <span className="text-slate-700 hidden sm:inline">|</span>
+              <div className="flex items-center gap-2">
+                <span className="text-orange-400 font-bold text-[11px]">DECK 2 (B):</span>
+                <span className="text-slate-200 truncate max-w-[140px] font-sans">{deckB.track ? deckB.track.title : 'Empty'}</span>
+                <span className="text-[11px] text-orange-300 font-mono">({deckB.bpm.toFixed(1)} BPM)</span>
+                {deckB.isPlaying && <span className="w-1.5 h-1.5 rounded-full bg-orange-400 animate-ping" />}
+              </div>
+            </div>
+            <button
+              onClick={() => setIsLibraryMaximized(false)}
+              className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-[11px] transition-colors cursor-pointer"
+            >
+              Restore Decks & Mixer
+            </button>
+          </div>
+        ) : workspaceMode === 'automix' ? (
+          /* AUTOMIX DEDICATED WORKSPACE */
+          <div className="flex flex-col xl:flex-row gap-2 items-stretch shrink-0">
+            <div className="flex-1 flex flex-col gap-2">
+              <AutomixPanel
+                availableTracks={tracks}
+                currentTrack={deckA.isPlaying ? deckA.track : deckB.isPlaying ? deckB.track : deckA.track}
+                onClose={() => handleSelectWorkspaceMode('two-deck')}
+                className="w-full"
+              />
+            </div>
+            {/* Live Dual Deck Monitoring next to Automix Panel */}
+            <div className="w-full xl:w-96 flex flex-col gap-2 shrink-0">
+              <div className="p-2.5 bg-[#10131b] border border-slate-800 rounded-lg flex flex-col gap-2">
+                <div className="flex items-center justify-between text-xs font-bold text-slate-300 border-b border-slate-800 pb-1">
+                  <span>LIVE DECK MONITOR</span>
+                  <span className="text-[10px] text-emerald-400 font-mono">AUTOMIX CONTROLLED</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="p-2 bg-[#0c0f16] border border-cyan-500/30 rounded flex flex-col gap-1">
+                    <span className="text-[10px] font-black text-cyan-400">DECK 1 (A)</span>
+                    <span className="text-xs font-bold text-white truncate">{deckA.track?.title || 'No Track'}</span>
+                    <span className="text-[10px] text-slate-400">{deckA.bpm.toFixed(1)} BPM</span>
+                  </div>
+                  <div className="p-2 bg-[#0c0f16] border border-orange-500/30 rounded flex flex-col gap-1">
+                    <span className="text-[10px] font-black text-orange-400">DECK 2 (B)</span>
+                    <span className="text-xs font-bold text-white truncate">{deckB.track?.title || 'No Track'}</span>
+                    <span className="text-[10px] text-slate-400">{deckB.bpm.toFixed(1)} BPM</span>
+                  </div>
+                </div>
+                <button
+                  onClick={handleStopAutomix}
+                  className="w-full py-1.5 bg-rose-950/80 hover:bg-rose-900 border border-rose-700 text-rose-200 text-xs font-bold rounded flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <span>STOP AUTOMIX & RETURN TO MANUAL</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : workspaceMode === 'four-deck' ? (
+          /* 4-DECK WORKSPACE: DECK C + DECK A + 4-CHANNEL MIXER + DECK B + DECK D */
+          <div className="flex flex-col 2xl:flex-row gap-2 items-stretch shrink-0">
+            {/* Left Decks: Deck C (Top/Outer) + Deck A (Bottom/Inner) */}
+            <div className="flex-1 flex flex-col lg:flex-row gap-2 min-w-0">
+              {/* Deck C (Emerald Theme) */}
+              <Deck
+                deck={deckC}
+                otherDeck={deckA}
+                onPlayPause={() => handlePlayPause('C')}
+                onCue={() => handleCue('C')}
+                onSync={() => handleSync('C')}
+                onPitchChange={(val) => handlePitchChange('C', val)}
+                onPitchNudge={(amt) => handlePitchNudge('C', amt)}
+                onKeyLockToggle={() => handleKeyLockToggle('C')}
+                onSetHotCue={(idx) => handleSetHotCue('C', idx)}
+                onJumpHotCue={(idx) => handleJumpHotCue('C', idx)}
+                onToggleLoop={() => handleToggleLoop('C')}
+                onSetLoopLength={(beats) => handleSetLoopLength('C', beats)}
+                onStemChange={(stem, val) => handleStemChange('C', stem, val)}
+                onStemMuteToggle={(stem) => handleStemMuteToggle('C', stem)}
+                onStemSoloToggle={(stem) => handleStemSoloToggle('C', stem)}
+                onEqChange={(band, val) => handleEqChange('C', band, val)}
+                onFilterChange={(val) => handleFilterChange('C', val)}
+                onVolumeChange={(val) => handleVolumeChange('C', val)}
+                onGainChange={(val) => handleGainChange('C', val)}
+                onScrub={(dt) => handleScrub('C', dt)}
+              />
 
-          {/* Central DJ Mixer & Automix Hub with Vertical Scrolling Waveform */}
-          <MixerSection
-            deckA={deckA}
-            deckB={deckB}
-            crossfader={crossfader}
-            onCrossfaderChange={setCrossfader}
-            automix={automix}
-            onTriggerAutomixTransition={handleTriggerAutomix}
-            onCancelAutomixTransition={handleCancelAutomix}
-            onEqChange={(deckId, band, val) => handleEqChange(deckId, band, val)}
-            onFilterChange={(deckId, val) => handleFilterChange(deckId, val)}
-            onGainChange={(deckId, val) => {
-              if (deckId === 'A') setDeckA((d) => ({ ...d, gain: val }));
-              else setDeckB((d) => ({ ...d, gain: val }));
-            }}
-            onVolumeChange={(deckId, val) => {
-              audioEngine.setVolume(deckId, val);
-              if (deckId === 'A') setDeckA((d) => ({ ...d, volume: val }));
-              else setDeckB((d) => ({ ...d, volume: val }));
-            }}
-            onSeekDeckA={(t) => audioEngine.seek('A', t)}
-            onSeekDeckB={(t) => audioEngine.seek('B', t)}
-            onStemMuteToggle={(deckId, stem) => handleStemMuteToggle(deckId, stem)}
-            onStemSoloToggle={(deckId, stem) => handleStemSoloToggle(deckId, stem)}
-            onCloneDeck={(from, to) => {
-              const srcDeck = from === 'A' ? deckA : deckB;
-              if (!srcDeck.track) return;
-              handleLoadTrackToDeck(to, srcDeck.track);
-              audioEngine.seek(to, srcDeck.currentTime);
-            }}
-          />
+              {/* Deck A (Cyan Theme) */}
+              <Deck
+                deck={deckA}
+                otherDeck={deckB}
+                onPlayPause={() => handlePlayPause('A')}
+                onCue={() => handleCue('A')}
+                onSync={() => handleSync('A')}
+                onPitchChange={(val) => handlePitchChange('A', val)}
+                onPitchNudge={(amt) => handlePitchNudge('A', amt)}
+                onKeyLockToggle={() => handleKeyLockToggle('A')}
+                onSetHotCue={(idx) => handleSetHotCue('A', idx)}
+                onJumpHotCue={(idx) => handleJumpHotCue('A', idx)}
+                onToggleLoop={() => handleToggleLoop('A')}
+                onSetLoopLength={(beats) => handleSetLoopLength('A', beats)}
+                onStemChange={(stem, val) => handleStemChange('A', stem, val)}
+                onStemMuteToggle={(stem) => handleStemMuteToggle('A', stem)}
+                onStemSoloToggle={(stem) => handleStemSoloToggle('A', stem)}
+                onEqChange={(band, val) => handleEqChange('A', band, val)}
+                onFilterChange={(val) => handleFilterChange('A', val)}
+                onVolumeChange={(val) => handleVolumeChange('A', val)}
+                onGainChange={(val) => handleGainChange('A', val)}
+                onScrub={(dt) => handleScrub('A', dt)}
+              />
+            </div>
 
-          {/* Deck B (Orange Theme) */}
-          <Deck
-            deck={deckB}
-            otherDeck={deckA}
-            onPlayPause={() => handlePlayPause('B')}
-            onCue={() => handleCue('B')}
-            onSync={() => handleSync('B')}
-            onPitchChange={(val) => handlePitchChange('B', val)}
-            onPitchNudge={(amt) => handlePitchNudge('B', amt)}
-            onKeyLockToggle={() => handleKeyLockToggle('B')}
-            onSetHotCue={(idx) => handleSetHotCue('B', idx)}
-            onJumpHotCue={(idx) => handleJumpHotCue('B', idx)}
-            onToggleLoop={() => handleToggleLoop('B')}
-            onSetLoopLength={(beats) => handleSetLoopLength('B', beats)}
-            onStemChange={(stem, val) => handleStemChange('B', stem, val)}
-            onStemMuteToggle={(stem) => handleStemMuteToggle('B', stem)}
-            onStemSoloToggle={(stem) => handleStemSoloToggle('B', stem)}
-            onEqChange={(band, val) => handleEqChange('B', band, val)}
-            onFilterChange={(val) => handleFilterChange('B', val)}
-            onVolumeChange={(val) => {
-              audioEngine.setVolume('B', val);
-              setDeckB((d) => ({ ...d, volume: val }));
-            }}
-            onGainChange={(val) => setDeckB((d) => ({ ...d, gain: val }))}
-            onScrub={(dt) => handleScrub('B', dt)}
-          />
-        </div>
+            {/* Central 4-Channel DJ Mixer & Automix Hub */}
+            <MixerSection
+              deckA={deckA}
+              deckB={deckB}
+              deckC={deckC}
+              deckD={deckD}
+              isFourDeck={true}
+              crossfader={crossfader}
+              onCrossfaderChange={setCrossfader}
+              automix={automix}
+              onTriggerAutomixTransition={handleTriggerAutomix}
+              onCancelAutomixTransition={handleCancelAutomix}
+              onEqChange={(deckId, band, val) => handleEqChange(deckId, band, val)}
+              onFilterChange={(deckId, val) => handleFilterChange(deckId, val)}
+              onGainChange={(deckId, val) => handleGainChange(deckId, val)}
+              onVolumeChange={(deckId, val) => handleVolumeChange(deckId, val)}
+              onSeekDeckA={(t) => audioEngine.seek('A', t)}
+              onSeekDeckB={(t) => audioEngine.seek('B', t)}
+              onSeekDeckC={(t) => audioEngine.seek('C', t)}
+              onSeekDeckD={(t) => audioEngine.seek('D', t)}
+              onStemMuteToggle={(deckId, stem) => handleStemMuteToggle(deckId, stem)}
+              onStemSoloToggle={(deckId, stem) => handleStemSoloToggle(deckId, stem)}
+              crossfaderAssign={crossfaderAssign}
+              onCrossfaderAssignChange={handleCrossfaderAssignChange}
+              masterVolume={masterVolume}
+              onMasterVolumeChange={setMasterVolume}
+              masterVu={masterVu}
+              onCloneDeck={(from, to) => {
+                const srcDeck = getDeckState(from);
+                if (!srcDeck.track) return;
+                handleLoadTrackToDeck(to, srcDeck.track);
+                audioEngine.seek(to, srcDeck.currentTime);
+              }}
+            />
+
+            {/* Right Decks: Deck B (Inner) + Deck D (Purple Theme Outer) */}
+            <div className="flex-1 flex flex-col lg:flex-row gap-2 min-w-0">
+              {/* Deck B (Orange Theme) */}
+              <Deck
+                deck={deckB}
+                otherDeck={deckA}
+                onPlayPause={() => handlePlayPause('B')}
+                onCue={() => handleCue('B')}
+                onSync={() => handleSync('B')}
+                onPitchChange={(val) => handlePitchChange('B', val)}
+                onPitchNudge={(amt) => handlePitchNudge('B', amt)}
+                onKeyLockToggle={() => handleKeyLockToggle('B')}
+                onSetHotCue={(idx) => handleSetHotCue('B', idx)}
+                onJumpHotCue={(idx) => handleJumpHotCue('B', idx)}
+                onToggleLoop={() => handleToggleLoop('B')}
+                onSetLoopLength={(beats) => handleSetLoopLength('B', beats)}
+                onStemChange={(stem, val) => handleStemChange('B', stem, val)}
+                onStemMuteToggle={(stem) => handleStemMuteToggle('B', stem)}
+                onStemSoloToggle={(stem) => handleStemSoloToggle('B', stem)}
+                onEqChange={(band, val) => handleEqChange('B', band, val)}
+                onFilterChange={(val) => handleFilterChange('B', val)}
+                onVolumeChange={(val) => handleVolumeChange('B', val)}
+                onGainChange={(val) => handleGainChange('B', val)}
+                onScrub={(dt) => handleScrub('B', dt)}
+              />
+
+              {/* Deck D (Purple Theme) */}
+              <Deck
+                deck={deckD}
+                otherDeck={deckB}
+                onPlayPause={() => handlePlayPause('D')}
+                onCue={() => handleCue('D')}
+                onSync={() => handleSync('D')}
+                onPitchChange={(val) => handlePitchChange('D', val)}
+                onPitchNudge={(amt) => handlePitchNudge('D', amt)}
+                onKeyLockToggle={() => handleKeyLockToggle('D')}
+                onSetHotCue={(idx) => handleSetHotCue('D', idx)}
+                onJumpHotCue={(idx) => handleJumpHotCue('D', idx)}
+                onToggleLoop={() => handleToggleLoop('D')}
+                onSetLoopLength={(beats) => handleSetLoopLength('D', beats)}
+                onStemChange={(stem, val) => handleStemChange('D', stem, val)}
+                onStemMuteToggle={(stem) => handleStemMuteToggle('D', stem)}
+                onStemSoloToggle={(stem) => handleStemSoloToggle('D', stem)}
+                onEqChange={(band, val) => handleEqChange('D', band, val)}
+                onFilterChange={(val) => handleFilterChange('D', val)}
+                onVolumeChange={(val) => handleVolumeChange('D', val)}
+                onGainChange={(val) => handleGainChange('D', val)}
+                onScrub={(dt) => handleScrub('D', dt)}
+              />
+            </div>
+          </div>
+        ) : (
+          /* STANDARD 2-DECK WORKSPACE: DECK A + CENTRAL MIXER + DECK B */
+          <div className="flex flex-col lg:flex-row gap-2 items-stretch shrink-0">
+            {/* Deck A (Cyan Theme) */}
+            <Deck
+              deck={deckA}
+              otherDeck={deckB}
+              onPlayPause={() => handlePlayPause('A')}
+              onCue={() => handleCue('A')}
+              onSync={() => handleSync('A')}
+              onPitchChange={(val) => handlePitchChange('A', val)}
+              onPitchNudge={(amt) => handlePitchNudge('A', amt)}
+              onKeyLockToggle={() => handleKeyLockToggle('A')}
+              onSetHotCue={(idx) => handleSetHotCue('A', idx)}
+              onJumpHotCue={(idx) => handleJumpHotCue('A', idx)}
+              onToggleLoop={() => handleToggleLoop('A')}
+              onSetLoopLength={(beats) => handleSetLoopLength('A', beats)}
+              onStemChange={(stem, val) => handleStemChange('A', stem, val)}
+              onStemMuteToggle={(stem) => handleStemMuteToggle('A', stem)}
+              onStemSoloToggle={(stem) => handleStemSoloToggle('A', stem)}
+              onEqChange={(band, val) => handleEqChange('A', band, val)}
+              onFilterChange={(val) => handleFilterChange('A', val)}
+              onVolumeChange={(val) => handleVolumeChange('A', val)}
+              onGainChange={(val) => handleGainChange('A', val)}
+              onScrub={(dt) => handleScrub('A', dt)}
+            />
+
+            {/* Central 2-Channel DJ Mixer Hub */}
+            <MixerSection
+              deckA={deckA}
+              deckB={deckB}
+              isFourDeck={false}
+              crossfader={crossfader}
+              onCrossfaderChange={setCrossfader}
+              automix={automix}
+              onTriggerAutomixTransition={handleTriggerAutomix}
+              onCancelAutomixTransition={handleCancelAutomix}
+              onEqChange={(deckId, band, val) => handleEqChange(deckId, band, val)}
+              onFilterChange={(deckId, val) => handleFilterChange(deckId, val)}
+              onGainChange={(deckId, val) => handleGainChange(deckId, val)}
+              onVolumeChange={(deckId, val) => handleVolumeChange(deckId, val)}
+              onSeekDeckA={(t) => audioEngine.seek('A', t)}
+              onSeekDeckB={(t) => audioEngine.seek('B', t)}
+              onStemMuteToggle={(deckId, stem) => handleStemMuteToggle(deckId, stem)}
+              onStemSoloToggle={(deckId, stem) => handleStemSoloToggle(deckId, stem)}
+              masterVolume={masterVolume}
+              onMasterVolumeChange={setMasterVolume}
+              masterVu={masterVu}
+              onCloneDeck={(from, to) => {
+                const srcDeck = from === 'A' ? deckA : deckB;
+                if (!srcDeck.track) return;
+                handleLoadTrackToDeck(to, srcDeck.track);
+                audioEngine.seek(to, srcDeck.currentTime);
+              }}
+            />
+
+            {/* Deck B (Orange Theme) */}
+            <Deck
+              deck={deckB}
+              otherDeck={deckA}
+              onPlayPause={() => handlePlayPause('B')}
+              onCue={() => handleCue('B')}
+              onSync={() => handleSync('B')}
+              onPitchChange={(val) => handlePitchChange('B', val)}
+              onPitchNudge={(amt) => handlePitchNudge('B', amt)}
+              onKeyLockToggle={() => handleKeyLockToggle('B')}
+              onSetHotCue={(idx) => handleSetHotCue('B', idx)}
+              onJumpHotCue={(idx) => handleJumpHotCue('B', idx)}
+              onToggleLoop={() => handleToggleLoop('B')}
+              onSetLoopLength={(beats) => handleSetLoopLength('B', beats)}
+              onStemChange={(stem, val) => handleStemChange('B', stem, val)}
+              onStemMuteToggle={(stem) => handleStemMuteToggle('B', stem)}
+              onStemSoloToggle={(stem) => handleStemSoloToggle('B', stem)}
+              onEqChange={(band, val) => handleEqChange('B', band, val)}
+              onFilterChange={(val) => handleFilterChange('B', val)}
+              onVolumeChange={(val) => handleVolumeChange('B', val)}
+              onGainChange={(val) => handleGainChange('B', val)}
+              onScrub={(dt) => handleScrub('B', dt)}
+            />
+          </div>
+        )}
 
         {/* 4. Integrated Library Manager, Hard Drive Navigator & Embedded Automix Live Control */}
         <LibraryManager
@@ -1117,11 +1269,41 @@ export default function App() {
           onMiniPause={handleMiniPause}
           onMiniResume={handleMiniResume}
           onMiniSkip={handleMiniSkip}
+          onMiniStop={handleStopAutomix}
           onMiniTransitionModeChange={handleMiniTransitionModeChange}
           showAutomixControl={showMiniController}
           onToggleAutomixControl={() => setShowMiniController((prev) => !prev)}
+          isFourDeck={workspaceMode === 'four-deck'}
+          automixQueue={automixHook.queue}
+          onEnqueueAutomix={(track) => automixHook.enqueue(track)}
+          onEnqueueNextAutomix={(track) => automixHook.enqueueNext(track)}
+          onRemoveFromAutomixQueue={(trackId) => automixHook.removeFromQueue(trackId)}
+          onReorderAutomixQueue={(newQueue) => automixHook.engine.setQueue(newQueue)}
+          onClearAutomixQueue={() => automixHook.clearQueue()}
+          onShuffleAutomixQueue={() => automixHook.shuffleQueue()}
+          onStartAutomix={handleTriggerAutomix}
+          activePlayingTrack={deckA.isPlaying ? deckA.track : deckB.isPlaying ? deckB.track : (deckA.track || deckB.track)}
+          isLibraryMaximized={isLibraryMaximized}
+          onToggleLibraryMaximize={() => setIsLibraryMaximized((prev) => !prev)}
         />
       </div>
+
+      {/* 5. Web MIDI API Controller Modal & Learning Console */}
+      <MidiModal
+        isOpen={isMidiModalOpen}
+        onClose={() => setIsMidiModalOpen(false)}
+        isSupported={midi.isSupported}
+        isEnabled={midi.isEnabled}
+        devices={midi.devices}
+        mappings={midi.mappings}
+        activeLearnAction={midi.activeLearnAction}
+        lastActivity={midi.lastActivity}
+        midiLogs={midi.midiLogs}
+        onConnect={midi.connectMidi}
+        onStartLearn={midi.startLearn}
+        onCancelLearn={midi.cancelLearn}
+        onResetMappings={midi.resetMappings}
+      />
     </div>
   );
 }

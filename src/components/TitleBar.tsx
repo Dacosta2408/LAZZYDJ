@@ -35,6 +35,10 @@ export interface TitleBarProps {
   onSelectWorkspaceMode: (mode: WorkspaceMode) => void;
   masterVu?: { left: number; right: number; isClipping: boolean };
   isAutomixActive?: boolean;
+  onStopAutomix?: () => void;
+  onOpenMidiModal?: () => void;
+  midiDeviceCount?: number;
+  isMidiConnected?: boolean;
 }
 
 export const TitleBar: React.FC<TitleBarProps> = ({
@@ -44,6 +48,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onSelectWorkspaceMode,
   masterVu = { left: 0, right: 0, isClipping: false },
   isAutomixActive = false,
+  onStopAutomix,
+  onOpenMidiModal,
+  midiDeviceCount = 0,
+  isMidiConnected = false,
 }) => {
   const [currentTimeStr, setCurrentTimeStr] = useState('00:00:00');
 
@@ -126,20 +134,24 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           <span>2 DECK</span>
         </button>
 
-        {/* 4 Deck Mode (Disabled / Coming Soon) */}
+        {/* 4 Deck Mode (Active & Functional) */}
         <button
           id="mode-btn-4-deck"
           type="button"
           role="tab"
-          aria-selected={false}
+          aria-selected={workspaceMode === 'four-deck'}
           onClick={() => onSelectWorkspaceMode('four-deck')}
-          className="px-3 py-1 rounded text-[11px] font-medium tracking-tight text-slate-500 hover:text-slate-400 flex items-center gap-1.5 cursor-pointer transition-colors border border-transparent"
-          title="4-Deck mixing requires Deck C & D audio routing, graph nodes, and quad channel faders (In Development)"
+          className={`px-3 py-1 rounded text-[11px] font-bold tracking-tight transition-all flex items-center gap-1.5 cursor-pointer ${
+            workspaceMode === 'four-deck'
+              ? 'bg-purple-500/20 text-purple-300 border border-purple-500/60 shadow-[0_0_10px_rgba(168,85,247,0.25)]'
+              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent'
+          }`}
+          title="Switch to 4-Deck Quad Mixer Workstation (Decks A, B, C, D)"
         >
-          <Layers className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
+          <Layers className="w-3.5 h-3.5" aria-hidden="true" />
           <span>4 DECK</span>
-          <span className="text-[8px] font-black uppercase px-1 py-0.2 rounded bg-slate-800/90 text-slate-400 border border-slate-700">
-            SOON
+          <span className="text-[8px] font-black uppercase px-1 py-0.2 rounded bg-purple-950/80 text-purple-300 border border-purple-800">
+            QUAD
           </span>
         </button>
 
@@ -163,12 +175,47 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" aria-hidden="true" />
           )}
         </button>
+
+        {/* Clear Stop Automix Button in Header */}
+        {isAutomixActive && onStopAutomix && (
+          <button
+            id="btn-header-stop-automix"
+            type="button"
+            onClick={onStopAutomix}
+            className="px-2 py-0.5 ml-1 rounded text-[10px] font-black bg-rose-950/90 hover:bg-rose-900 text-rose-300 border border-rose-700 flex items-center gap-1 shadow-xs transition-colors cursor-pointer"
+            title="Immediately Stop Automix & Return to Manual Deck Control"
+          >
+            <Square className="w-2.5 h-2.5 fill-current" />
+            <span>STOP</span>
+          </button>
+        )}
       </nav>
 
       {/* ========================================================================= */}
       {/* 3. RIGHT: Stereo Master Meter + Master Volume + Settings + Window Control  */}
       {/* ========================================================================= */}
       <div className="flex items-center gap-2.5">
+        {/* Hardware MIDI Controller Status & Mapping Button */}
+        <button
+          id="btn-header-midi"
+          type="button"
+          onClick={onOpenMidiModal}
+          className={`px-2 py-1 rounded text-[10px] font-bold tracking-tight flex items-center gap-1.5 transition-all border cursor-pointer ${
+            isMidiConnected
+              ? 'bg-cyan-950/80 text-cyan-300 border-cyan-600/80 shadow-[0_0_8px_rgba(6,182,212,0.3)]'
+              : 'bg-slate-900/90 text-slate-400 hover:text-slate-200 border-slate-800'
+          }`}
+          title={isMidiConnected ? `${midiDeviceCount} MIDI Controller(s) Active - Click to Configure` : 'Configure MIDI Controllers & Mappings'}
+        >
+          <Radio className={`w-3 h-3 ${isMidiConnected ? 'text-cyan-400 animate-pulse' : ''}`} />
+          <span>MIDI</span>
+          {midiDeviceCount > 0 && (
+            <span className="px-1 py-0.2 text-[8px] font-black rounded-full bg-cyan-500 text-slate-950">
+              {midiDeviceCount}
+            </span>
+          )}
+        </button>
+
         {/* Professional Dual Stereo LED Ladder Meter */}
         <MasterStereoMeter
           levelLeft={masterVu.left}

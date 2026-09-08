@@ -66,13 +66,58 @@ export const Deck: React.FC<DeckProps> = ({
   onScrub,
   onSeek,
 }) => {
-  const isDeckA = deck.deckId === 'A';
   const isActive = deck.isPlaying;
   const isSubdued = !deck.isPlaying && otherDeck.isPlaying;
 
   // Deck color identity class and variables
-  const deckColorClass = isDeckA ? 'deck--a' : 'deck--b';
+  const deckColorClass =
+    deck.deckId === 'A' ? 'deck--a' : deck.deckId === 'B' ? 'deck--b' : deck.deckId === 'C' ? 'deck--c' : 'deck--d';
   const activeClass = isActive ? 'deck--active' : isSubdued ? 'deck--subdued' : '';
+
+  const deckHex =
+    deck.deckId === 'A' ? '#00d2ff' : deck.deckId === 'B' ? '#f97316' : deck.deckId === 'C' ? '#10b981' : '#a855f7';
+  const deckHexDark =
+    deck.deckId === 'A' ? '#0e3a47' : deck.deckId === 'B' ? '#422006' : deck.deckId === 'C' ? '#064e3b' : '#3b0764';
+  const deckPillBg =
+    deck.deckId === 'A'
+      ? 'bg-cyan-500 text-slate-950 shadow-[0_0_10px_rgba(0,210,255,0.5)]'
+      : deck.deckId === 'B'
+      ? 'bg-orange-500 text-white shadow-[0_0_10px_rgba(249,115,22,0.5)]'
+      : deck.deckId === 'C'
+      ? 'bg-emerald-500 text-slate-950 shadow-[0_0_10px_rgba(16,185,129,0.5)]'
+      : 'bg-purple-500 text-white shadow-[0_0_10px_rgba(168,85,247,0.5)]';
+  const deckKeyBadge =
+    deck.deckId === 'A'
+      ? 'bg-cyan-950/80 text-cyan-300 border-cyan-700/60'
+      : deck.deckId === 'B'
+      ? 'bg-orange-950/80 text-orange-300 border-orange-700/60'
+      : deck.deckId === 'C'
+      ? 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60'
+      : 'bg-purple-950/80 text-purple-300 border-purple-700/60';
+  const deckPlayActive =
+    deck.deckId === 'A'
+      ? 'bg-cyan-500 text-slate-950 border-2 border-cyan-300 shadow-[0_0_18px_rgba(0,210,255,0.7)] animate-pulse'
+      : deck.deckId === 'B'
+      ? 'bg-orange-500 text-white border-2 border-orange-300 shadow-[0_0_18px_rgba(249,115,22,0.7)] animate-pulse'
+      : deck.deckId === 'C'
+      ? 'bg-emerald-500 text-slate-950 border-2 border-emerald-300 shadow-[0_0_18px_rgba(16,185,129,0.7)] animate-pulse'
+      : 'bg-purple-500 text-white border-2 border-purple-300 shadow-[0_0_18px_rgba(168,85,247,0.7)] animate-pulse';
+  const deckSyncActive =
+    deck.deckId === 'A'
+      ? 'bg-cyan-500 text-slate-950 border-cyan-300 shadow-[0_0_10px_#00d2ff]'
+      : deck.deckId === 'B'
+      ? 'bg-orange-500 text-white border-orange-300 shadow-[0_0_10px_#f97316]'
+      : deck.deckId === 'C'
+      ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow-[0_0_10px_#10b981]'
+      : 'bg-purple-500 text-white border-purple-300 shadow-[0_0_10px_#a855f7]';
+  const deckCueActive =
+    deck.deckId === 'A'
+      ? 'bg-cyan-500 text-slate-950 border-cyan-300 shadow-[0_0_8px_#00d2ff]'
+      : deck.deckId === 'B'
+      ? 'bg-orange-500 text-white border-orange-300 shadow-[0_0_8px_#f97316]'
+      : deck.deckId === 'C'
+      ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow-[0_0_8px_#10b981]'
+      : 'bg-purple-500 text-white border-purple-300 shadow-[0_0_8px_#a855f7]';
 
   // Jog wheel platter interaction state
   const [isScratching, setIsScratching] = useState(false);
@@ -186,11 +231,7 @@ export const Deck: React.FC<DeckProps> = ({
         {/* Left: Deck Badge, Title & Artist */}
         <div className="flex items-center gap-2.5 min-w-0 truncate">
           <div
-            className={`w-7 h-7 rounded-md font-black text-sm flex items-center justify-center shrink-0 shadow-md ${
-              isDeckA
-                ? 'bg-cyan-500 text-slate-950 shadow-[0_0_10px_rgba(0,210,255,0.5)]'
-                : 'bg-orange-500 text-white shadow-[0_0_10px_rgba(249,115,22,0.5)]'
-            }`}
+            className={`w-7 h-7 rounded-md font-black text-sm flex items-center justify-center shrink-0 shadow-md ${deckPillBg}`}
           >
             {deck.deckId}
           </div>
@@ -219,11 +260,7 @@ export const Deck: React.FC<DeckProps> = ({
             <span className="text-[9px] text-slate-500 font-semibold">KEY</span>
             <div className="flex items-center gap-1">
               <span
-                className={`text-[10px] font-black px-1.5 py-0.5 rounded border ${
-                  isDeckA
-                    ? 'bg-cyan-950/80 text-cyan-300 border-cyan-700/60'
-                    : 'bg-orange-950/80 text-orange-300 border-orange-700/60'
-                }`}
+                className={`text-[10px] font-black px-1.5 py-0.5 rounded border ${deckKeyBadge}`}
               >
                 {deck.camelotKey || '–'}
               </span>
@@ -310,13 +347,7 @@ export const Deck: React.FC<DeckProps> = ({
                     className="w-full rounded-full transition-all duration-75"
                     style={{
                       height: `${heightPercent}%`,
-                      backgroundColor: isPlayed
-                        ? isDeckA
-                          ? '#00d2ff'
-                          : '#f97316'
-                        : isDeckA
-                        ? '#0e3a47'
-                        : '#422006',
+                      backgroundColor: isPlayed ? deckHex : deckHexDark,
                       opacity: isPlayed ? 1 : 0.5,
                       boxShadow: isPlayed && isActive ? '0 0 4px var(--deck-accent-glow)' : 'none',
                     }}
@@ -331,13 +362,13 @@ export const Deck: React.FC<DeckProps> = ({
             className="absolute top-0 bottom-0 w-0.5 bg-white z-20 pointer-events-none transition-all duration-75"
             style={{
               left: `${playProgress * 100}%`,
-              boxShadow: `0 0 8px #ffffff, 0 0 16px ${isDeckA ? '#00d2ff' : '#f97316'}`,
+              boxShadow: `0 0 8px #ffffff, 0 0 16px ${deckHex}`,
             }}
           >
             {/* Playhead Top Pin */}
             <div
               className="absolute -top-1 -left-1 w-2.5 h-2.5 rounded-full border border-white"
-              style={{ backgroundColor: isDeckA ? '#00d2ff' : '#f97316' }}
+              style={{ backgroundColor: deckHex }}
             />
           </div>
 
@@ -366,7 +397,7 @@ export const Deck: React.FC<DeckProps> = ({
               >
                 <div
                   className="absolute bottom-0 -left-1.5 w-3 h-3 text-[7px] font-black flex items-center justify-center rounded-xs shadow text-slate-950"
-                  style={{ backgroundColor: cue.color || (isDeckA ? '#00d2ff' : '#f97316') }}
+                  style={{ backgroundColor: cue.color || deckHex }}
                 >
                   {idx + 1}
                 </div>
@@ -412,9 +443,7 @@ export const Deck: React.FC<DeckProps> = ({
                     }}
                     className={`h-6 rounded flex items-center justify-center font-black text-[10px] transition-all border cursor-pointer ${
                       cue
-                        ? isDeckA
-                          ? 'bg-cyan-500 text-slate-950 border-cyan-300 shadow-[0_0_8px_#00d2ff]'
-                          : 'bg-orange-500 text-white border-orange-300 shadow-[0_0_8px_#f97316]'
+                        ? deckCueActive
                         : 'bg-slate-900/90 text-slate-400 border-slate-800 hover:text-white hover:bg-slate-800'
                     }`}
                     title={cue ? `Jump to Cue ${idx + 1} (${formatTime(cue.time)})` : `Set Cue ${idx + 1}`}
@@ -453,15 +482,145 @@ export const Deck: React.FC<DeckProps> = ({
                   onClick={() => onSetLoopLength(beats)}
                   className={`py-0.5 rounded font-mono border transition-all cursor-pointer ${
                     deck.loopActive && deck.loopLength === beats
-                      ? isDeckA
-                        ? 'bg-cyan-500 text-slate-950 font-bold border-cyan-300'
-                        : 'bg-orange-500 text-white font-bold border-orange-300'
+                      ? deckCueActive
                       : 'bg-slate-900/90 text-slate-400 border-slate-800 hover:text-white'
                   }`}
                 >
                   {beats}B
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* Stems Section (Deck-Isolated: VOCALS, DRUMS, BASS, MUSIC) */}
+          <div className="flex flex-col gap-1 pt-1.5 border-t border-slate-800/80">
+            <div className="flex items-center justify-between text-[9px] font-bold text-slate-400">
+              <span className="flex items-center gap-1">
+                <Layers className="w-2.5 h-2.5 text-cyan-400" />
+                STEMS
+              </span>
+              <span className="text-[7px] text-slate-500 font-mono tracking-tight">AI DSP</span>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1 text-[8px]">
+              {/* VOCALS */}
+              <div className="flex flex-col gap-0.5">
+                <button
+                  id={`deck-${deck.deckId.toLowerCase()}-stem-vocals`}
+                  onClick={() => onStemMuteToggle?.('vocals')}
+                  aria-pressed={!deck.stems.vocalsMute}
+                  className={`w-full py-1 px-0.5 rounded flex flex-col items-center justify-center transition-all border cursor-pointer ${
+                    deck.stems.vocalsMute
+                      ? 'bg-rose-950/80 text-rose-300 border-rose-800/80 line-through'
+                      : 'bg-slate-900 text-slate-200 border-slate-700/80 hover:border-slate-500'
+                  }`}
+                  style={{
+                    boxShadow: !deck.stems.vocalsMute ? `0 0 6px ${deckHex}22` : undefined,
+                  }}
+                  title={deck.stems.vocalsMute ? `Unmute Vocals (Deck ${deck.deckId})` : `Mute Vocals (Deck ${deck.deckId})`}
+                >
+                  <span className="font-black text-[8px]">VOCAL</span>
+                  <span className="text-[6px] tracking-tight text-slate-400">{deck.stems.vocalsMute ? 'MUTED' : 'ON'}</span>
+                </button>
+                <button
+                  onClick={() => onStemSoloToggle?.('vocals')}
+                  aria-pressed={deck.stems.vocalsSolo}
+                  className={`w-full py-0.2 rounded text-[6px] font-black border transition-colors cursor-pointer ${
+                    deck.stems.vocalsSolo
+                      ? 'bg-amber-400 text-slate-950 border-amber-300'
+                      : 'bg-slate-950 text-slate-500 border-slate-800 hover:text-slate-300'
+                  }`}
+                  title={`Solo Vocals (Deck ${deck.deckId})`}
+                >
+                  SOLO
+                </button>
+              </div>
+
+              {/* DRUMS */}
+              <div className="flex flex-col gap-0.5">
+                <button
+                  id={`deck-${deck.deckId.toLowerCase()}-stem-drums`}
+                  onClick={() => onStemMuteToggle?.('drums')}
+                  aria-pressed={!deck.stems.drumsMute}
+                  className={`w-full py-1 px-0.5 rounded flex flex-col items-center justify-center transition-all border cursor-pointer ${
+                    deck.stems.drumsMute
+                      ? 'bg-rose-950/80 text-rose-300 border-rose-800/80 line-through'
+                      : 'bg-slate-900 text-slate-200 border-slate-700/80 hover:border-slate-500'
+                  }`}
+                  style={{
+                    boxShadow: !deck.stems.drumsMute ? `0 0 6px ${deckHex}22` : undefined,
+                  }}
+                  title={deck.stems.drumsMute ? `Unmute Drums (Deck ${deck.deckId})` : `Mute Drums (Deck ${deck.deckId})`}
+                >
+                  <span className="font-black text-[8px]">DRUMS</span>
+                  <span className="text-[6px] tracking-tight text-slate-400">{deck.stems.drumsMute ? 'MUTED' : 'ON'}</span>
+                </button>
+                <button
+                  onClick={() => onStemSoloToggle?.('drums')}
+                  aria-pressed={deck.stems.drumsSolo}
+                  className={`w-full py-0.2 rounded text-[6px] font-black border transition-colors cursor-pointer ${
+                    deck.stems.drumsSolo
+                      ? 'bg-amber-400 text-slate-950 border-amber-300'
+                      : 'bg-slate-950 text-slate-500 border-slate-800 hover:text-slate-300'
+                  }`}
+                  title={`Solo Drums (Deck ${deck.deckId})`}
+                >
+                  SOLO
+                </button>
+              </div>
+
+              {/* BASS */}
+              <div className="flex flex-col gap-0.5">
+                <button
+                  id={`deck-${deck.deckId.toLowerCase()}-stem-bass`}
+                  onClick={() => onStemMuteToggle?.('bass')}
+                  aria-pressed={!deck.stems.bassMute}
+                  className={`w-full py-1 px-0.5 rounded flex flex-col items-center justify-center transition-all border cursor-pointer ${
+                    deck.stems.bassMute
+                      ? 'bg-rose-950/80 text-rose-300 border-rose-800/80 line-through'
+                      : 'bg-slate-900 text-slate-200 border-slate-700/80 hover:border-slate-500'
+                  }`}
+                  style={{
+                    boxShadow: !deck.stems.bassMute ? `0 0 6px ${deckHex}22` : undefined,
+                  }}
+                  title={deck.stems.bassMute ? `Unmute Bass (Deck ${deck.deckId})` : `Mute Bass (Deck ${deck.deckId})`}
+                >
+                  <span className="font-black text-[8px]">BASS</span>
+                  <span className="text-[6px] tracking-tight text-slate-400">{deck.stems.bassMute ? 'MUTED' : 'ON'}</span>
+                </button>
+                <button
+                  onClick={() => onStemSoloToggle?.('bass')}
+                  aria-pressed={deck.stems.bassSolo}
+                  className={`w-full py-0.2 rounded text-[6px] font-black border transition-colors cursor-pointer ${
+                    deck.stems.bassSolo
+                      ? 'bg-amber-400 text-slate-950 border-amber-300'
+                      : 'bg-slate-950 text-slate-500 border-slate-800 hover:text-slate-300'
+                  }`}
+                  title={`Solo Bass (Deck ${deck.deckId})`}
+                >
+                  SOLO
+                </button>
+              </div>
+
+              {/* MUSIC (Track processing required) */}
+              <div className="flex flex-col gap-0.5">
+                <button
+                  id={`deck-${deck.deckId.toLowerCase()}-stem-music`}
+                  disabled
+                  aria-disabled="true"
+                  className="w-full py-1 px-0.5 rounded flex flex-col items-center justify-center border border-slate-800/60 bg-slate-950/40 text-slate-600 opacity-60 cursor-not-allowed"
+                  title="Stem separation will be available after track processing."
+                >
+                  <span className="font-black text-[8px]">MUSIC</span>
+                  <span className="text-[6px] tracking-tight text-slate-600">REQ PROC</span>
+                </button>
+                <div 
+                  className="w-full py-0.2 rounded text-[6px] font-bold text-center text-slate-600 bg-slate-950/50 border border-slate-900"
+                  title="Stem separation will be available after track processing."
+                >
+                  AI DSP
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -475,11 +634,12 @@ export const Deck: React.FC<DeckProps> = ({
             onMouseDown={handlePlatterMouseDown}
             className={`w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-gradient-to-tr from-[#11141d] via-[#080a10] to-[#1a2130] border-4 flex items-center justify-center cursor-grab active:cursor-grabbing relative shadow-2xl transition-all ${
               isActive
-                ? isDeckA
-                  ? 'border-cyan-400 shadow-[0_0_20px_rgba(0,210,255,0.45)]'
-                  : 'border-orange-500 shadow-[0_0_20px_rgba(249,115,22,0.45)]'
+                ? 'shadow-[0_0_20px_var(--deck-accent-glow)]'
                 : 'border-slate-800'
             }`}
+            style={{
+              borderColor: isActive ? deckHex : undefined,
+            }}
             title="Drag platter to scratch, nudge, or align beat grid"
           >
             {/* Outer Radial Tick Ticks Ring (Rotates with Playback) */}
@@ -497,7 +657,7 @@ export const Deck: React.FC<DeckProps> = ({
                 cy="70"
                 r="64"
                 fill="none"
-                stroke={isDeckA ? 'rgba(0, 210, 255, 0.2)' : 'rgba(249, 115, 22, 0.2)'}
+                stroke="rgba(255, 255, 255, 0.15)"
                 strokeWidth="2"
                 strokeDasharray="4 6"
               />
@@ -507,7 +667,7 @@ export const Deck: React.FC<DeckProps> = ({
                 cx="70"
                 cy="6"
                 r="4"
-                fill={isDeckA ? '#00d2ff' : '#f97316'}
+                fill={deckHex}
                 stroke="#ffffff"
                 strokeWidth="1.5"
                 filter="drop-shadow(0 0 4px #ffffff)"
@@ -520,13 +680,13 @@ export const Deck: React.FC<DeckProps> = ({
               <div className="flex items-center gap-1 mb-0.5">
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
-                    isActive ? (isDeckA ? 'bg-cyan-400 animate-ping' : 'bg-orange-400 animate-ping') : 'bg-slate-600'
+                    isActive ? 'animate-ping' : 'bg-slate-600'
                   }`}
+                  style={{ backgroundColor: isActive ? deckHex : undefined }}
                 />
                 <span
-                  className={`text-[8px] font-black uppercase tracking-wider ${
-                    isActive ? (isDeckA ? 'text-cyan-400' : 'text-orange-400') : 'text-slate-500'
-                  }`}
+                  className="text-[8px] font-black uppercase tracking-wider"
+                  style={{ color: isActive ? deckHex : '#64748b' }}
                 >
                   {isActive ? 'PLAYING' : 'PAUSED'}
                 </span>
@@ -574,9 +734,8 @@ export const Deck: React.FC<DeckProps> = ({
               value={deck.tempoPitch}
               onChange={(e) => onPitchChange(parseFloat(e.target.value))}
               onDoubleClick={() => onPitchChange(0)}
-              className={`pitch-slider w-20 -rotate-90 bg-slate-800 h-1.5 rounded cursor-pointer ${
-                isDeckA ? 'accent-cyan-400' : 'accent-orange-500'
-              }`}
+              className="pitch-slider w-20 -rotate-90 bg-slate-800 h-1.5 rounded cursor-pointer"
+              style={{ accentColor: deckHex }}
               title="Pitch Fader (+/- 16% range, double-click to reset)"
             />
             <div className="absolute right-0 top-1/2 -translate-y-1/2 w-1.5 h-0.5 bg-slate-400 pointer-events-none" />
@@ -635,9 +794,7 @@ export const Deck: React.FC<DeckProps> = ({
           onClick={onPlayPause}
           className={`flex-[1.5] py-2 rounded-lg font-black tracking-wider text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xl transition-all cursor-pointer ${
             isActive
-              ? isDeckA
-                ? 'bg-cyan-500 text-slate-950 border-2 border-cyan-300 shadow-[0_0_18px_rgba(0,210,255,0.7)] animate-pulse'
-                : 'bg-orange-500 text-white border-2 border-orange-300 shadow-[0_0_18px_rgba(249,115,22,0.7)] animate-pulse'
+              ? deckPlayActive
               : 'bg-[#182030] text-slate-100 hover:bg-[#202b40] border border-slate-600'
           }`}
           title={isActive ? 'Pause Deck Playback' : 'Start Deck Playback'}
@@ -652,9 +809,7 @@ export const Deck: React.FC<DeckProps> = ({
           onClick={onSync}
           className={`flex-1 py-2 rounded-lg font-black tracking-wider text-xs sm:text-sm border transition-all cursor-pointer flex items-center justify-center gap-1 ${
             deck.syncActive
-              ? isDeckA
-                ? 'bg-cyan-500 text-slate-950 border-cyan-300 shadow-[0_0_10px_#00d2ff]'
-                : 'bg-orange-500 text-white border-orange-300 shadow-[0_0_10px_#f97316]'
+              ? deckSyncActive
               : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'
           }`}
           title="Beat Sync to Master Deck"

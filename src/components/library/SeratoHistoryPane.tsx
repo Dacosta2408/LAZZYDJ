@@ -5,20 +5,22 @@ import { CamelotKeyBadge } from './CamelotKeyBadge';
 
 export interface HistoryItem {
   track: Track;
-  deck: 'A' | 'B';
+  deck: 'A' | 'B' | 'C' | 'D';
   timestamp: string;
 }
 
 interface SeratoHistoryPaneProps {
   historyItems: HistoryItem[];
-  onLoadTrackToDeck: (deckId: 'A' | 'B', track: Track) => void;
+  onLoadTrackToDeck: (deckId: 'A' | 'B' | 'C' | 'D', track: Track) => void;
   onClearHistory: () => void;
+  isFourDeck?: boolean;
 }
 
 export const SeratoHistoryPane: React.FC<SeratoHistoryPaneProps> = ({
   historyItems,
   onLoadTrackToDeck,
   onClearHistory,
+  isFourDeck = false,
 }) => {
   const handleExportSetlist = () => {
     if (historyItems.length === 0) return;
@@ -138,15 +140,35 @@ export const SeratoHistoryPane: React.FC<SeratoHistoryPaneProps> = ({
                 <button
                   onClick={() => onLoadTrackToDeck('A', item.track)}
                   className="px-2 py-0.5 rounded bg-slate-900 hover:bg-cyan-500 hover:text-slate-950 text-cyan-400 border border-cyan-800 text-[10px] font-bold transition-colors"
+                  title="Load to Deck 1 (A)"
                 >
-                  LOAD 1
+                  1
                 </button>
                 <button
                   onClick={() => onLoadTrackToDeck('B', item.track)}
                   className="px-2 py-0.5 rounded bg-slate-900 hover:bg-orange-500 hover:text-slate-950 text-orange-400 border border-orange-800 text-[10px] font-bold transition-colors"
+                  title="Load to Deck 2 (B)"
                 >
-                  LOAD 2
+                  2
                 </button>
+                {isFourDeck && (
+                  <>
+                    <button
+                      onClick={() => onLoadTrackToDeck('C', item.track)}
+                      className="px-2 py-0.5 rounded bg-slate-900 hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 border border-emerald-800 text-[10px] font-bold transition-colors"
+                      title="Load to Deck 3 (C)"
+                    >
+                      3
+                    </button>
+                    <button
+                      onClick={() => onLoadTrackToDeck('D', item.track)}
+                      className="px-2 py-0.5 rounded bg-slate-900 hover:bg-purple-500 hover:text-slate-950 text-purple-400 border border-purple-800 text-[10px] font-bold transition-colors"
+                      title="Load to Deck 4 (D)"
+                    >
+                      4
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           ))
