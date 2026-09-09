@@ -15,6 +15,7 @@ import { useAutomix } from './hooks/useAutomix';
 import { useMidiController } from './hooks/useMidiController';
 import { MidiModal } from './components/MidiModal';
 import { AutomixPanel } from './components/AutomixPanel';
+import { useWorkspaceSplitter, WorkspaceResizeHandle } from './components/WorkspaceSplitter';
 
 function createInitialDeckState(deckId: 'A' | 'B' | 'C' | 'D', key: string, camelotKey: string): DeckState {
   return {
@@ -896,6 +897,69 @@ export default function App() {
     { enabled: true }
   );
 
+  const {
+    containerRef: splitContainerRef,
+    deckHeight,
+    maxDeckHeight,
+    minDeckHeight,
+    isDragging: isSplitterDragging,
+    setIsDragging: setIsSplitterDragging,
+    updateDeckHeight,
+  } = useWorkspaceSplitter();
+
+  const handleSplitterPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const handle = e.currentTarget;
+    handle.setPointerCapture(e.pointerId);
+    setIsSplitterDragging(true);
+
+    const startY = e.clientY;
+    const startH = deckHeight ?? 450;
+
+    const onPointerMove = (ev: PointerEvent) => {
+      ev.preventDefault();
+      const deltaY = ev.clientY - startY;
+      updateDeckHeight(startH + deltaY);
+    };
+
+    const onPointerUp = (ev: PointerEvent) => {
+      setIsSplitterDragging(false);
+      try {
+        if (handle.hasPointerCapture(ev.pointerId)) {
+          handle.releasePointerCapture(ev.pointerId);
+        }
+      } catch {
+        // safe
+      }
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+  }, [deckHeight, setIsSplitterDragging, updateDeckHeight]);
+
+  const handleSplitterKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    const current = deckHeight ?? 450;
+    const step = 20;
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      updateDeckHeight(current - step);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      updateDeckHeight(current + step);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      updateDeckHeight(minDeckHeight);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      updateDeckHeight(maxDeckHeight);
+    }
+  }, [deckHeight, maxDeckHeight, minDeckHeight, updateDeckHeight]);
+
   return (
     <div className={`app-shell w-full min-w-0 bg-[#07090e] text-slate-100 select-none font-sans ${isLibraryMaximized ? 'app-shell--library-maximized' : ''}`}>
       {/* 1. REGION 1: HEADER (Title Bar, Workspace Mode Selector, Notices, Master Waveform Canvas) */}
@@ -953,8 +1017,18 @@ export default function App() {
         />
       </header>
 
-      {/* 2. REGION 2: DECK & MIXER WORKSPACE (Controlled Desktop Height, Safe Stacking) */}
-      <div className="workspace-region min-h-0 min-w-0 p-2 pb-1 flex flex-col">
+      {/* 2. REGION 2 & 3: BOUNDED RESIZABLE WORKSPACE SPLIT (Decks + Handle + Library) */}
+      <div ref={splitContainerRef} className="app-workspace-split">
+        {/* DECK & MIXER PANE */}
+        <div
+          id="deck-mixer-pane"
+          className="deck-mixer-pane min-w-0 p-2 pb-1 flex flex-col"
+          style={
+            isLibraryMaximized
+              ? { height: 'auto', minHeight: 0 }
+              : { height: deckHeight ? `${deckHeight}px` : '56%' }
+          }
+        >
         {isLibraryMaximized ? (
           /* Compact Mini Bar when Library is Maximized */
           <div className="bg-[#0b0e14] border border-slate-800 rounded-md px-3 py-1.5 flex items-center justify-between text-xs shrink-0 font-mono text-slate-300">
@@ -1245,51 +1319,64 @@ export default function App() {
             />
           </div>
         )}
-      </div>
+        </div>
 
-      {/* 3. REGION 3: LIBRARY (Guaranteed Minimum Usable Height >= 320px, Dynamic 1fr Growth) */}
-      <div className="library-region min-w-0 p-2 pt-1 overflow-hidden flex flex-col">
-        <LibraryManager
-          tracks={tracks}
-          playlists={playlists}
-          activePlaylistId={activePlaylistId}
-          onSelectPlaylist={setActivePlaylistId}
-          onCreatePlaylist={handleCreatePlaylist}
-          onDeletePlaylist={handleDeletePlaylist}
-          onLoadTrackToDeck={handleLoadTrackToDeck}
-          onAddTracksFromFiles={handleAddTracksFromFiles}
-          deckACamelotKey={deckA.camelotKey}
-          deckBCamelotKey={deckB.camelotKey}
-          deckATrackId={deckA.track?.id}
-          deckBTrackId={deckB.track?.id}
-          deckABpm={deckA.bpm}
-          deckBBpm={deckB.bpm}
-          onCloudSync={handleCloudSync}
-          lastCloudSync={lastCloudSync}
-          onExportLibrary={handleExportLibrary}
-          onImportLibrary={handleImportLibrary}
-          onUpdateTrack={handleUpdateTrack}
-          automixState={miniAutomixState}
-          onMiniPause={handleMiniPause}
-          onMiniResume={handleMiniResume}
-          onMiniSkip={handleMiniSkip}
-          onMiniStop={handleStopAutomix}
-          onMiniTransitionModeChange={handleMiniTransitionModeChange}
-          showAutomixControl={showMiniController}
-          onToggleAutomixControl={() => setShowMiniController((prev) => !prev)}
-          isFourDeck={workspaceMode === 'four-deck'}
-          automixQueue={automixHook.queue}
-          onEnqueueAutomix={(track) => automixHook.enqueue(track)}
-          onEnqueueNextAutomix={(track) => automixHook.enqueueNext(track)}
-          onRemoveFromAutomixQueue={(trackId) => automixHook.removeFromQueue(trackId)}
-          onReorderAutomixQueue={(newQueue) => automixHook.engine.setQueue(newQueue)}
-          onClearAutomixQueue={() => automixHook.clearQueue()}
-          onShuffleAutomixQueue={() => automixHook.shuffleQueue()}
-          onStartAutomix={handleTriggerAutomix}
-          activePlayingTrack={deckA.isPlaying ? deckA.track : deckB.isPlaying ? deckB.track : (deckA.track || deckB.track)}
-          isLibraryMaximized={isLibraryMaximized}
-          onToggleLibraryMaximize={() => setIsLibraryMaximized((prev) => !prev)}
-        />
+        {/* RESIZABLE VERTICAL WORKSPACE SPLITTER */}
+        {!isLibraryMaximized && (
+          <WorkspaceResizeHandle
+            deckHeight={deckHeight}
+            minDeckHeight={minDeckHeight}
+            maxDeckHeight={maxDeckHeight}
+            isDragging={isSplitterDragging}
+            onStartDrag={handleSplitterPointerDown}
+            onKeyDown={handleSplitterKeyDown}
+          />
+        )}
+
+        {/* 3. REGION 3: LIBRARY PANE */}
+        <div id="library-pane" className="library-pane min-w-0 p-2 pt-1 overflow-hidden flex flex-col">
+          <LibraryManager
+            tracks={tracks}
+            playlists={playlists}
+            activePlaylistId={activePlaylistId}
+            onSelectPlaylist={setActivePlaylistId}
+            onCreatePlaylist={handleCreatePlaylist}
+            onDeletePlaylist={handleDeletePlaylist}
+            onLoadTrackToDeck={handleLoadTrackToDeck}
+            onAddTracksFromFiles={handleAddTracksFromFiles}
+            deckACamelotKey={deckA.camelotKey}
+            deckBCamelotKey={deckB.camelotKey}
+            deckATrackId={deckA.track?.id}
+            deckBTrackId={deckB.track?.id}
+            deckABpm={deckA.bpm}
+            deckBBpm={deckB.bpm}
+            onCloudSync={handleCloudSync}
+            lastCloudSync={lastCloudSync}
+            onExportLibrary={handleExportLibrary}
+            onImportLibrary={handleImportLibrary}
+            onUpdateTrack={handleUpdateTrack}
+            automixState={miniAutomixState}
+            onMiniPause={handleMiniPause}
+            onMiniResume={handleMiniResume}
+            onMiniSkip={handleMiniSkip}
+            onMiniStop={handleStopAutomix}
+            onMiniTransitionModeChange={handleMiniTransitionModeChange}
+            showAutomixControl={showMiniController}
+            onToggleAutomixControl={() => setShowMiniController((prev) => !prev)}
+            isFourDeck={workspaceMode === 'four-deck'}
+            automixQueue={automixHook.queue}
+            onEnqueueAutomix={(track) => automixHook.enqueue(track)}
+            onEnqueueNextAutomix={(track) => automixHook.enqueueNext(track)}
+            onRemoveFromAutomixQueue={(trackId) => automixHook.removeFromQueue(trackId)}
+            onReorderAutomixQueue={(newQueue) => automixHook.engine.setQueue(newQueue)}
+            onClearAutomixQueue={() => automixHook.clearQueue()}
+            onShuffleAutomixQueue={() => automixHook.shuffleQueue()}
+            onStartAutomix={handleTriggerAutomix}
+            activePlayingTrack={deckA.isPlaying ? deckA.track : deckB.isPlaying ? deckB.track : (deckA.track || deckB.track)}
+            isLibraryMaximized={isLibraryMaximized}
+            onToggleLibraryMaximize={() => setIsLibraryMaximized((prev) => !prev)}
+          />
+        </div>
       </div>
 
       {/* 5. Web MIDI API Controller Modal & Learning Console */}
