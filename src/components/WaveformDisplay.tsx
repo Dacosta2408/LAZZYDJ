@@ -331,65 +331,56 @@ export const WaveformDisplay: React.FC<WaveformDisplayProps> = ({
   return (
     <div id="master-waveform-container" className="flex flex-col bg-[#07090e] border-y border-slate-800/80">
       {/* Top Telemetry & Phase Lock Alignment Meter - Matching Virtual DJ Header with Large A/B Badges */}
-      <div className="h-8 px-2 bg-[#0c0f16] flex items-center justify-between text-xs border-b border-slate-800 font-mono">
+      <div className="h-6.5 px-2 bg-[#0c0f16] flex items-center justify-between text-xs border-b border-slate-800 font-mono">
         {/* Left: Deck A Status with Large Badge & Time Display */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {/* Deck A Blue Badge */}
-          <div className="w-5 h-5 rounded-xs bg-[#0088ff] text-slate-950 font-black text-xs flex items-center justify-center shadow-[0_0_6px_rgba(0,136,255,0.6)]">
+          <div className="w-4 h-4 rounded-xs bg-[#0088ff] text-slate-950 font-black text-[10px] flex items-center justify-center shadow-[0_0_6px_rgba(0,136,255,0.6)]">
             A
           </div>
           {/* Digital Time Remaining in Cyan */}
           <div className="flex flex-col">
-            <span className="text-[8px] text-cyan-500 font-bold uppercase leading-none">REMAIN</span>
-            <span className="text-xs font-black text-cyan-400 tracking-wider leading-tight">
+            <span className="text-[7px] text-cyan-500 font-bold uppercase leading-none">REMAIN</span>
+            <span className="text-[11px] font-black text-cyan-400 tracking-wider leading-tight">
               {formatRemainTime(deckA.duration, deckA.currentTime)}
             </span>
           </div>
-          {/* Mini artwork */}
-          <div className="w-5 h-5 rounded-xs overflow-hidden border border-cyan-500/40 relative hidden sm:block">
-            <img
-              src="https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=100&h=100&fit=crop&q=80"
-              alt=""
-              className="w-full h-full object-cover"
-              referrerPolicy="no-referrer"
-            />
-          </div>
-          <span className="text-slate-200 text-[11px] font-bold truncate max-w-[100px] sm:max-w-[140px]">
+          <span className="text-slate-200 text-[10px] font-bold truncate max-w-[90px] sm:max-w-[130px]">
             {deckA.track ? deckA.track.title : 'Empty'}
           </span>
-          <span className="px-1 py-0.2 rounded bg-cyan-950 text-cyan-300 text-[10px] border border-cyan-800 font-bold">
-            {deckA.bpm.toFixed(1)} BPM
+          <span className="px-1 py-0.2 rounded bg-cyan-950 text-cyan-300 text-[9px] border border-cyan-800 font-bold">
+            {deckA.bpm.toFixed(1)}
           </span>
         </div>
 
         {/* Center: Phase Alignment, Harmonic Match & HIDE/VIEW TOGGLE */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {/* Harmonic compatibility badge */}
           <div 
             id="harmonic-match-badge"
-            className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] ${harmonicEvaluation.badgeColor}`}
+            className={`flex items-center gap-1 px-1.5 py-0.2 rounded border text-[9px] ${harmonicEvaluation.badgeColor}`}
             title={harmonicEvaluation.description}
           >
-            <Sparkles className="w-3 h-3 text-amber-400" />
+            <Sparkles className="w-2.5 h-2.5 text-amber-400" />
             <span className="hidden md:inline font-bold">{deckA.camelotKey} ⟷ {deckB.camelotKey}</span>
           </div>
 
           {/* Phase-matching indicator */}
           <div 
             id="phase-match-meter"
-            className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700/60"
+            className="flex items-center gap-1 px-1.5 py-0.2 rounded bg-slate-900 border border-slate-700/60"
             title="Real-time phase match alignment between Deck A and Deck B beats"
           >
-            <Zap className={`w-3 h-3 ${isPhaseLocked ? 'text-emerald-400 animate-pulse' : 'text-slate-500'}`} />
+            <Zap className={`w-2.5 h-2.5 ${isPhaseLocked ? 'text-emerald-400 animate-pulse' : 'text-slate-500'}`} />
             {/* Vernier scale */}
-            <div className="w-10 h-1.5 bg-slate-800 rounded relative overflow-hidden flex items-center justify-center">
+            <div className="w-8 h-1 bg-slate-800 rounded relative overflow-hidden flex items-center justify-center">
               <div className="w-0.5 h-full bg-slate-600 z-10" />
               <div 
                 className={`h-full w-2 rounded-sm transition-all duration-75 ${
                   isPhaseLocked ? 'bg-emerald-400 shadow-[0_0_6px_#10b981]' : 'bg-cyan-400'
                 }`}
                 style={{
-                  transform: `translateX(${Math.max(-16, Math.min(16, phaseOffset * 32))}px)`
+                  transform: `translateX(${Math.max(-14, Math.min(14, phaseOffset * 28))}px)`
                 }}
               />
             </div>
@@ -400,53 +391,44 @@ export const WaveformDisplay: React.FC<WaveformDisplayProps> = ({
             <button
               id="btn-toggle-waveforms-hide"
               onClick={onToggleVisible}
-              className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-cyan-300 border border-slate-700/80 text-[10px] font-bold transition-all"
+              className="flex items-center gap-1 px-1.5 py-0.2 rounded bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-cyan-300 border border-slate-700/80 text-[9px] font-bold transition-all"
               title="Hide waveforms to expand Library view"
             >
-              <EyeOff className="w-3 h-3 text-cyan-400" />
+              <EyeOff className="w-2.5 h-2.5 text-cyan-400" />
               <span className="hidden sm:inline">HIDE</span>
             </button>
           )}
         </div>
 
         {/* Right: Deck B Status with Orange Badge & Time Display */}
-        <div className="flex items-center gap-2">
-          <span className="px-1 py-0.2 rounded bg-orange-950 text-orange-300 text-[10px] border border-orange-800 font-bold">
-            {deckB.bpm.toFixed(1)} BPM
+        <div className="flex items-center gap-1.5">
+          <span className="px-1 py-0.2 rounded bg-orange-950 text-orange-300 text-[9px] border border-orange-800 font-bold">
+            {deckB.bpm.toFixed(1)}
           </span>
-          <span className="text-slate-200 text-[11px] font-bold truncate max-w-[100px] sm:max-w-[140px] text-right">
+          <span className="text-slate-200 text-[10px] font-bold truncate max-w-[90px] sm:max-w-[130px] text-right">
             {deckB.track ? deckB.track.title : 'Empty'}
           </span>
-          {/* Mini artwork */}
-          <div className="w-5 h-5 rounded-xs overflow-hidden border border-orange-500/40 relative hidden sm:block">
-            <img
-              src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=100&h=100&fit=crop&q=80"
-              alt=""
-              className="w-full h-full object-cover"
-              referrerPolicy="no-referrer"
-            />
-          </div>
           {/* Digital Time Remaining in Orange */}
           <div className="flex flex-col text-right">
-            <span className="text-[8px] text-orange-500 font-bold uppercase leading-none">REMAIN</span>
-            <span className="text-xs font-black text-orange-400 tracking-wider leading-tight">
+            <span className="text-[7px] text-orange-500 font-bold uppercase leading-none">REMAIN</span>
+            <span className="text-[11px] font-black text-orange-400 tracking-wider leading-tight">
               {formatRemainTime(deckB.duration, deckB.currentTime)}
             </span>
           </div>
           {/* Deck B Orange Badge */}
-          <div className="w-5 h-5 rounded-xs bg-[#ea580c] text-white font-black text-xs flex items-center justify-center shadow-[0_0_6px_rgba(234,88,12,0.6)]">
+          <div className="w-4 h-4 rounded-xs bg-[#ea580c] text-white font-black text-[10px] flex items-center justify-center shadow-[0_0_6px_rgba(234,88,12,0.6)]">
             B
           </div>
         </div>
       </div>
 
-      {/* Main Real-Time Dual Running Waveform Canvas (Optimized Compact Height) */}
-      <div className="relative h-16 sm:h-20 w-full bg-[#06080d]">
+      {/* Main Real-Time Dual Running Waveform Canvas (Optimized Ultra-Compact Height) */}
+      <div className="relative h-10 sm:h-12 w-full bg-[#06080d]">
         <canvas
           id="running-dual-waveforms"
           ref={canvasRef}
           width={1200}
-          height={80}
+          height={48}
           className="w-full h-full block cursor-ew-resize"
         />
 

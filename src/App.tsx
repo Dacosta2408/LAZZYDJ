@@ -914,8 +914,12 @@ export default function App() {
     handle.setPointerCapture(e.pointerId);
     setIsSplitterDragging(true);
 
+    if (isLibraryMaximized) {
+      setIsLibraryMaximized(false);
+    }
+
     const startY = e.clientY;
-    const startH = deckHeight ?? 450;
+    const startH = deckHeight ?? 320;
 
     const onPointerMove = (ev: PointerEvent) => {
       ev.preventDefault();
@@ -940,10 +944,18 @@ export default function App() {
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
-  }, [deckHeight, setIsSplitterDragging, updateDeckHeight]);
+  }, [deckHeight, isLibraryMaximized, setIsSplitterDragging, updateDeckHeight]);
 
   const handleSplitterKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
-    const current = deckHeight ?? 450;
+    if (isLibraryMaximized) {
+      if (e.key === 'ArrowDown' || e.key === 'Home') {
+        e.preventDefault();
+        setIsLibraryMaximized(false);
+        updateDeckHeight(minDeckHeight);
+        return;
+      }
+    }
+    const current = deckHeight ?? 400;
     const step = 20;
     if (e.key === 'ArrowUp') {
       e.preventDefault();
@@ -958,7 +970,7 @@ export default function App() {
       e.preventDefault();
       updateDeckHeight(maxDeckHeight);
     }
-  }, [deckHeight, maxDeckHeight, minDeckHeight, updateDeckHeight]);
+  }, [deckHeight, isLibraryMaximized, maxDeckHeight, minDeckHeight, updateDeckHeight]);
 
   return (
     <div className={`app-shell w-full min-w-0 bg-[#07090e] text-slate-100 select-none font-sans ${isLibraryMaximized ? 'app-shell--library-maximized' : ''}`}>
@@ -1018,15 +1030,15 @@ export default function App() {
       </header>
 
       {/* 2. REGION 2 & 3: BOUNDED RESIZABLE WORKSPACE SPLIT (Decks + Handle + Library) */}
-      <div ref={splitContainerRef} className="app-workspace-split">
+      <div ref={splitContainerRef} className="app-workspace-split w-full flex flex-col">
         {/* DECK & MIXER PANE */}
         <div
           id="deck-mixer-pane"
-          className="deck-mixer-pane min-w-0 p-2 pb-1 flex flex-col"
+          className="deck-mixer-pane w-full min-w-0 p-2 pb-1 flex flex-col shrink-0"
           style={
             isLibraryMaximized
               ? { height: 'auto', minHeight: 0 }
-              : { height: deckHeight ? `${deckHeight}px` : '56%' }
+              : { height: 'auto', minHeight: 'auto' }
           }
         >
         {isLibraryMaximized ? (
@@ -1322,19 +1334,28 @@ export default function App() {
         </div>
 
         {/* RESIZABLE VERTICAL WORKSPACE SPLITTER */}
-        {!isLibraryMaximized && (
-          <WorkspaceResizeHandle
-            deckHeight={deckHeight}
-            minDeckHeight={minDeckHeight}
-            maxDeckHeight={maxDeckHeight}
-            isDragging={isSplitterDragging}
-            onStartDrag={handleSplitterPointerDown}
-            onKeyDown={handleSplitterKeyDown}
-          />
-        )}
+        <WorkspaceResizeHandle
+          deckHeight={deckHeight}
+          minDeckHeight={minDeckHeight}
+          maxDeckHeight={maxDeckHeight}
+          isDragging={isSplitterDragging}
+          isLibraryMaximized={isLibraryMaximized}
+          onStartDrag={handleSplitterPointerDown}
+          onKeyDown={handleSplitterKeyDown}
+          onRestore={() => setIsLibraryMaximized(false)}
+          trackCount={tracks.length}
+          onScrollToDecks={() => {
+            const el = document.getElementById('deck-mixer-pane') || document.querySelector('header');
+            el?.scrollIntoView({ behavior: 'smooth' });
+          }}
+          onScrollToLibrary={() => {
+            const el = document.getElementById('library-pane');
+            el?.scrollIntoView({ behavior: 'smooth' });
+          }}
+        />
 
         {/* 3. REGION 3: LIBRARY PANE */}
-        <div id="library-pane" className="library-pane min-w-0 p-2 pt-1 overflow-hidden flex flex-col">
+        <div id="library-pane" className="library-pane w-full min-w-0 p-2 pt-1 flex flex-col">
           <LibraryManager
             tracks={tracks}
             playlists={playlists}

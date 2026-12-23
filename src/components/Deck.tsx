@@ -219,68 +219,68 @@ export const Deck: React.FC<DeckProps> = ({
   return (
     <div
       id={`deck-${deck.deckId.toLowerCase()}-container`}
-      className={`deck flex-1 min-w-0 min-h-0 bg-[#090b10] border border-slate-800 rounded-xl p-3 flex flex-col justify-between gap-2.5 shadow-2xl select-none font-mono text-xs transition-all ${deckColorClass} ${activeClass}`}
+      className={`deck flex-1 min-w-0 min-h-0 bg-[#090b10] border border-slate-800 rounded-lg p-2 flex flex-col justify-between gap-1.5 shadow-xl select-none font-mono text-xs transition-all ${deckColorClass} ${activeClass}`}
       style={{
-        boxShadow: isActive ? '0 0 20px var(--deck-accent-glow), 0 10px 30px rgba(0,0,0,0.8)' : undefined,
+        boxShadow: isActive ? '0 0 16px var(--deck-accent-glow), 0 6px 20px rgba(0,0,0,0.8)' : undefined,
       }}
     >
       {/* ========================================================================= */}
       {/* 1. TRACK HEADER & STATUS BANNER                                           */}
       {/* ========================================================================= */}
-      <div className="flex items-center justify-between bg-[#0e121a] px-2.5 py-1.5 rounded-lg border border-slate-800/90 shadow-inner">
+      <div className="flex items-center justify-between bg-[#0e121a] px-2 py-1 rounded-md border border-slate-800/90 shadow-inner">
         {/* Left: Deck Badge, Title & Artist */}
-        <div className="flex items-center gap-2.5 min-w-0 truncate">
+        <div className="flex items-center gap-2 min-w-0 truncate">
           <div
-            className={`w-7 h-7 rounded-md font-black text-sm flex items-center justify-center shrink-0 shadow-md ${deckPillBg}`}
+            className={`w-6 h-6 rounded-md font-black text-xs flex items-center justify-center shrink-0 shadow-md ${deckPillBg}`}
           >
             {deck.deckId}
           </div>
 
           <div className="flex flex-col truncate">
             <div className="flex items-center gap-1.5 truncate">
-              <span className="text-xs sm:text-sm font-black text-white tracking-tight truncate">
+              <span className="text-xs font-black text-white tracking-tight truncate">
                 {deck.track ? deck.track.title : `Deck ${deck.deckId} Ready`}
               </span>
               {deck.track?.genre && (
-                <span className="hidden sm:inline-block px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-900 text-slate-400 border border-slate-800 uppercase">
+                <span className="hidden sm:inline-block px-1 py-0.2 rounded text-[8px] font-bold bg-slate-900 text-slate-400 border border-slate-800 uppercase">
                   {deck.track.genre}
                 </span>
               )}
             </div>
-            <span className="text-[10px] text-slate-400 truncate">
+            <span className="text-[9px] text-slate-400 truncate">
               {deck.track ? deck.track.artist : 'Select track from crate to load'}
             </span>
           </div>
         </div>
 
         {/* Right: Key, Pitch Delta & Digital BPM Readout */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           {/* Key & Camelot Badge */}
           <div className="flex flex-col items-end">
-            <span className="text-[9px] text-slate-500 font-semibold">KEY</span>
+            <span className="text-[8px] text-slate-500 font-semibold">KEY</span>
             <div className="flex items-center gap-1">
               <span
-                className={`text-[10px] font-black px-1.5 py-0.5 rounded border ${deckKeyBadge}`}
+                className={`text-[9px] font-black px-1.5 py-0.2 rounded border ${deckKeyBadge}`}
               >
                 {deck.camelotKey || '–'}
               </span>
               {deck.key && (
-                <span className="text-[9px] text-slate-400 hidden sm:inline">{deck.key}</span>
+                <span className="text-[8px] text-slate-400 hidden sm:inline">{deck.key}</span>
               )}
             </div>
           </div>
 
           {/* Big Digital BPM Display */}
-          <div className="flex flex-col items-end bg-[#141924] px-2 py-0.5 rounded-md border border-slate-700/80 shadow-inner">
+          <div className="flex flex-col items-end bg-[#141924] px-1.5 py-0.5 rounded-md border border-slate-700/80 shadow-inner">
             <div className="flex items-baseline gap-1">
-              <span className="text-sm sm:text-base font-black text-white leading-none tracking-tight">
+              <span className="text-xs sm:text-sm font-black text-white leading-none tracking-tight">
                 {deck.bpm.toFixed(2)}
               </span>
-              <span className="text-[9px] text-slate-400 font-bold">BPM</span>
+              <span className="text-[8px] text-slate-400 font-bold">BPM</span>
             </div>
             <div className="flex items-center gap-1 mt-0.5">
               <span
-                className={`text-[8px] font-mono font-bold ${
+                className={`text-[7px] font-mono font-bold ${
                   deck.tempoPitch >= 0 ? 'text-emerald-400' : 'text-rose-400'
                 }`}
               >
@@ -288,7 +288,7 @@ export const Deck: React.FC<DeckProps> = ({
                   ? `+${deck.tempoPitch.toFixed(1)}%`
                   : `${deck.tempoPitch.toFixed(1)}%`}
               </span>
-              <span className="text-[8px] text-slate-500 font-bold">PITCH</span>
+              <span className="text-[7px] text-slate-500 font-bold">PITCH</span>
             </div>
           </div>
         </div>
@@ -297,9 +297,9 @@ export const Deck: React.FC<DeckProps> = ({
       {/* ========================================================================= */}
       {/* 2. DECK-SPECIFIC ANIMATED WAVEFORM STRIP                                 */}
       {/* ========================================================================= */}
-      <div className="flex flex-col gap-1 bg-[#0b0e15] p-2 rounded-lg border border-slate-800/80">
+      <div className="flex flex-col gap-0.5 bg-[#0b0e15] p-1.5 rounded-md border border-slate-800/80">
         {/* Timing Header Above Waveform */}
-        <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
+        <div className="flex items-center justify-between text-[9px] text-slate-400 font-mono">
           <div className="flex items-center gap-1">
             <span className="text-slate-500">POS:</span>
             <span className="text-white font-bold">{formatTime(currentTime)}</span>
@@ -328,7 +328,7 @@ export const Deck: React.FC<DeckProps> = ({
         <div
           id={`deck-${deck.deckId.toLowerCase()}-waveform`}
           onClick={handleWaveformClick}
-          className="relative h-14 sm:h-16 w-full bg-[#07090f] rounded-md overflow-hidden border border-slate-800/90 cursor-pointer group select-none shadow-inner"
+          className="relative h-10 sm:h-11 w-full bg-[#07090f] rounded-md overflow-hidden border border-slate-800/90 cursor-pointer group select-none shadow-inner"
           title="Click waveform to jump playhead position"
         >
           {/* Waveform Bars */}
@@ -417,20 +417,20 @@ export const Deck: React.FC<DeckProps> = ({
       {/* ========================================================================= */}
       {/* 3. CENTER CONSOLE: CIRCULAR JOG DIAL + PITCH FADER + PERFORMANCE PADS    */}
       {/* ========================================================================= */}
-      <div className="flex flex-col md:flex-row items-center justify-between gap-3 bg-[#0c0f16] p-2.5 rounded-lg border border-slate-800/80">
+      <div className="flex flex-row items-center justify-between gap-1.5 bg-[#0c0f16] p-1.5 rounded-md border border-slate-800/80">
         {/* 3A: Left Performance Panel: Hot Cues & Loops */}
-        <div className="w-full md:w-44 flex flex-col gap-2 shrink-0">
+        <div className="w-32 sm:w-36 flex flex-col gap-0.5 shrink-0">
           {/* Hot Cues 6-Pad Grid */}
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between text-[9px] font-bold text-slate-400">
-              <span className="flex items-center gap-1">
-                <Sparkles className="w-2.5 h-2.5 text-amber-400" />
-                HOT CUES
+          <div className="flex flex-col gap-0.5">
+            <div className="flex items-center justify-between text-[8px] font-bold text-slate-400">
+              <span className="flex items-center gap-0.5">
+                <Sparkles className="w-2 h-2 text-amber-400" />
+                CUES
               </span>
-              <span className="text-[8px] text-slate-500">1-6 PADS</span>
+              <span className="text-[7px] text-slate-500">1-6</span>
             </div>
 
-            <div className="grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-3 gap-0.5">
               {[0, 1, 2, 3, 4, 5].map((idx) => {
                 const cue = deck.hotCues[idx];
                 return (
@@ -441,7 +441,7 @@ export const Deck: React.FC<DeckProps> = ({
                       if (cue) onJumpHotCue(idx);
                       else onSetHotCue(idx);
                     }}
-                    className={`h-6 rounded flex items-center justify-center font-black text-[10px] transition-all border cursor-pointer ${
+                    className={`h-5 rounded flex items-center justify-center font-black text-[9px] transition-all border cursor-pointer ${
                       cue
                         ? deckCueActive
                         : 'bg-slate-900/90 text-slate-400 border-slate-800 hover:text-white hover:bg-slate-800'
@@ -456,26 +456,26 @@ export const Deck: React.FC<DeckProps> = ({
           </div>
 
           {/* Loop Section */}
-          <div className="flex flex-col gap-1 pt-1.5 border-t border-slate-800/80">
-            <div className="flex items-center justify-between text-[9px] font-bold text-slate-400">
-              <span className="flex items-center gap-1">
-                <Repeat className="w-2.5 h-2.5 text-cyan-400" />
-                BEAT LOOP
+          <div className="flex flex-col gap-0.5 pt-0.5 border-t border-slate-800/80">
+            <div className="flex items-center justify-between text-[8px] font-bold text-slate-400">
+              <span className="flex items-center gap-0.5">
+                <Repeat className="w-2 h-2 text-cyan-400" />
+                LOOP
               </span>
               <button
                 onClick={onToggleLoop}
-                className={`px-1.5 py-0.2 rounded text-[8px] font-black border transition-colors cursor-pointer ${
+                className={`px-1 py-0.2 rounded text-[7px] font-black border transition-colors cursor-pointer ${
                   deck.loopActive
                     ? 'bg-amber-400 text-slate-950 border-amber-300 animate-pulse'
                     : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
                 }`}
               >
-                {deck.loopActive ? 'ACTIVE' : 'AUTO'}
+                {deck.loopActive ? 'ON' : 'AUTO'}
               </button>
             </div>
 
             {/* Quick Beat Length Selector */}
-            <div className="grid grid-cols-4 gap-0.5 text-[8px]">
+            <div className="grid grid-cols-4 gap-0.5 text-[7px]">
               {[1, 2, 4, 8].map((beats) => (
                 <button
                   key={beats}
@@ -493,23 +493,23 @@ export const Deck: React.FC<DeckProps> = ({
           </div>
 
           {/* Stems Section (Deck-Isolated: VOCALS, DRUMS, BASS, MUSIC) */}
-          <div className="flex flex-col gap-1 pt-1.5 border-t border-slate-800/80">
-            <div className="flex items-center justify-between text-[9px] font-bold text-slate-400">
-              <span className="flex items-center gap-1">
-                <Layers className="w-2.5 h-2.5 text-cyan-400" />
+          <div className="flex flex-col gap-0.5 pt-0.5 border-t border-slate-800/80">
+            <div className="flex items-center justify-between text-[8px] font-bold text-slate-400">
+              <span className="flex items-center gap-0.5">
+                <Layers className="w-2 h-2 text-cyan-400" />
                 STEMS
               </span>
-              <span className="text-[7px] text-slate-500 font-mono tracking-tight">AI DSP</span>
+              <span className="text-[7px] text-slate-500 font-mono tracking-tight">AI</span>
             </div>
 
-            <div className="grid grid-cols-4 gap-1 text-[8px]">
+            <div className="grid grid-cols-4 gap-0.5 text-[7px]">
               {/* VOCALS */}
               <div className="flex flex-col gap-0.5">
                 <button
                   id={`deck-${deck.deckId.toLowerCase()}-stem-vocals`}
                   onClick={() => onStemMuteToggle?.('vocals')}
                   aria-pressed={!deck.stems.vocalsMute}
-                  className={`w-full py-1 px-0.5 rounded flex flex-col items-center justify-center transition-all border cursor-pointer ${
+                  className={`w-full py-0.5 px-0.5 rounded flex flex-col items-center justify-center transition-all border cursor-pointer ${
                     deck.stems.vocalsMute
                       ? 'bg-rose-950/80 text-rose-300 border-rose-800/80 line-through'
                       : 'bg-slate-900 text-slate-200 border-slate-700/80 hover:border-slate-500'
@@ -519,8 +519,7 @@ export const Deck: React.FC<DeckProps> = ({
                   }}
                   title={deck.stems.vocalsMute ? `Unmute Vocals (Deck ${deck.deckId})` : `Mute Vocals (Deck ${deck.deckId})`}
                 >
-                  <span className="font-black text-[8px]">VOCAL</span>
-                  <span className="text-[6px] tracking-tight text-slate-400">{deck.stems.vocalsMute ? 'MUTED' : 'ON'}</span>
+                  <span className="font-black text-[7px]">VOX</span>
                 </button>
                 <button
                   onClick={() => onStemSoloToggle?.('vocals')}
@@ -532,7 +531,7 @@ export const Deck: React.FC<DeckProps> = ({
                   }`}
                   title={`Solo Vocals (Deck ${deck.deckId})`}
                 >
-                  SOLO
+                  S
                 </button>
               </div>
 
@@ -542,7 +541,7 @@ export const Deck: React.FC<DeckProps> = ({
                   id={`deck-${deck.deckId.toLowerCase()}-stem-drums`}
                   onClick={() => onStemMuteToggle?.('drums')}
                   aria-pressed={!deck.stems.drumsMute}
-                  className={`w-full py-1 px-0.5 rounded flex flex-col items-center justify-center transition-all border cursor-pointer ${
+                  className={`w-full py-0.5 px-0.5 rounded flex flex-col items-center justify-center transition-all border cursor-pointer ${
                     deck.stems.drumsMute
                       ? 'bg-rose-950/80 text-rose-300 border-rose-800/80 line-through'
                       : 'bg-slate-900 text-slate-200 border-slate-700/80 hover:border-slate-500'
@@ -552,8 +551,7 @@ export const Deck: React.FC<DeckProps> = ({
                   }}
                   title={deck.stems.drumsMute ? `Unmute Drums (Deck ${deck.deckId})` : `Mute Drums (Deck ${deck.deckId})`}
                 >
-                  <span className="font-black text-[8px]">DRUMS</span>
-                  <span className="text-[6px] tracking-tight text-slate-400">{deck.stems.drumsMute ? 'MUTED' : 'ON'}</span>
+                  <span className="font-black text-[7px]">DRUM</span>
                 </button>
                 <button
                   onClick={() => onStemSoloToggle?.('drums')}
@@ -565,7 +563,7 @@ export const Deck: React.FC<DeckProps> = ({
                   }`}
                   title={`Solo Drums (Deck ${deck.deckId})`}
                 >
-                  SOLO
+                  S
                 </button>
               </div>
 
@@ -575,7 +573,7 @@ export const Deck: React.FC<DeckProps> = ({
                   id={`deck-${deck.deckId.toLowerCase()}-stem-bass`}
                   onClick={() => onStemMuteToggle?.('bass')}
                   aria-pressed={!deck.stems.bassMute}
-                  className={`w-full py-1 px-0.5 rounded flex flex-col items-center justify-center transition-all border cursor-pointer ${
+                  className={`w-full py-0.5 px-0.5 rounded flex flex-col items-center justify-center transition-all border cursor-pointer ${
                     deck.stems.bassMute
                       ? 'bg-rose-950/80 text-rose-300 border-rose-800/80 line-through'
                       : 'bg-slate-900 text-slate-200 border-slate-700/80 hover:border-slate-500'
@@ -585,8 +583,7 @@ export const Deck: React.FC<DeckProps> = ({
                   }}
                   title={deck.stems.bassMute ? `Unmute Bass (Deck ${deck.deckId})` : `Mute Bass (Deck ${deck.deckId})`}
                 >
-                  <span className="font-black text-[8px]">BASS</span>
-                  <span className="text-[6px] tracking-tight text-slate-400">{deck.stems.bassMute ? 'MUTED' : 'ON'}</span>
+                  <span className="font-black text-[7px]">BASS</span>
                 </button>
                 <button
                   onClick={() => onStemSoloToggle?.('bass')}
@@ -598,7 +595,7 @@ export const Deck: React.FC<DeckProps> = ({
                   }`}
                   title={`Solo Bass (Deck ${deck.deckId})`}
                 >
-                  SOLO
+                  S
                 </button>
               </div>
 
@@ -608,17 +605,16 @@ export const Deck: React.FC<DeckProps> = ({
                   id={`deck-${deck.deckId.toLowerCase()}-stem-music`}
                   disabled
                   aria-disabled="true"
-                  className="w-full py-1 px-0.5 rounded flex flex-col items-center justify-center border border-slate-800/60 bg-slate-950/40 text-slate-600 opacity-60 cursor-not-allowed"
+                  className="w-full py-0.5 px-0.5 rounded flex flex-col items-center justify-center border border-slate-800/60 bg-slate-950/40 text-slate-600 opacity-60 cursor-not-allowed"
                   title="Stem separation will be available after track processing."
                 >
-                  <span className="font-black text-[8px]">MUSIC</span>
-                  <span className="text-[6px] tracking-tight text-slate-600">REQ PROC</span>
+                  <span className="font-black text-[7px]">MUSIC</span>
                 </button>
                 <div 
                   className="w-full py-0.2 rounded text-[6px] font-bold text-center text-slate-600 bg-slate-950/50 border border-slate-900"
                   title="Stem separation will be available after track processing."
                 >
-                  AI DSP
+                  AI
                 </div>
               </div>
             </div>
@@ -626,15 +622,15 @@ export const Deck: React.FC<DeckProps> = ({
         </div>
 
         {/* 3B: Center Large Animated Circular BPM / Jog Wheel Display */}
-        <div className="relative flex flex-col items-center justify-center select-none my-1">
+        <div className="relative flex flex-col items-center justify-center select-none shrink-0">
           {/* Jog Wheel Outer Dial Container */}
           <div
             id={`jogwheel-deck-${deck.deckId.toLowerCase()}`}
             ref={wheelRef}
             onMouseDown={handlePlatterMouseDown}
-            className={`w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-gradient-to-tr from-[#11141d] via-[#080a10] to-[#1a2130] border-4 flex items-center justify-center cursor-grab active:cursor-grabbing relative shadow-2xl transition-all ${
+            className={`w-24 h-24 sm:w-26 sm:h-26 rounded-full bg-gradient-to-tr from-[#11141d] via-[#080a10] to-[#1a2130] border-2 sm:border-3 flex items-center justify-center cursor-grab active:cursor-grabbing relative shadow-xl transition-all ${
               isActive
-                ? 'shadow-[0_0_20px_var(--deck-accent-glow)]'
+                ? 'shadow-[0_0_16px_var(--deck-accent-glow)]'
                 : 'border-slate-800'
             }`}
             style={{
@@ -675,48 +671,43 @@ export const Deck: React.FC<DeckProps> = ({
             </svg>
 
             {/* Inner Circular Hub: Digital Telemetry Center */}
-            <div className="w-20 h-20 sm:w-22 sm:h-22 rounded-full bg-[#0a0d14] border border-slate-700/80 flex flex-col items-center justify-center relative shadow-inner pointer-events-none p-1 text-center">
+            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#0a0d14] border border-slate-700/80 flex flex-col items-center justify-center relative shadow-inner pointer-events-none p-0.5 text-center">
               {/* Status Beacon */}
               <div className="flex items-center gap-1 mb-0.5">
                 <span
-                  className={`w-1.5 h-1.5 rounded-full ${
+                  className={`w-1 h-1 rounded-full ${
                     isActive ? 'animate-ping' : 'bg-slate-600'
                   }`}
                   style={{ backgroundColor: isActive ? deckHex : undefined }}
                 />
                 <span
-                  className="text-[8px] font-black uppercase tracking-wider"
+                  className="text-[7px] font-black uppercase tracking-wider"
                   style={{ color: isActive ? deckHex : '#64748b' }}
                 >
-                  {isActive ? 'PLAYING' : 'PAUSED'}
+                  {isActive ? 'PLAY' : 'PAUSE'}
                 </span>
               </div>
 
               {/* Big Digital BPM in Hub */}
-              <span className="text-xs sm:text-sm font-black text-white leading-none tracking-tight">
+              <span className="text-xs font-black text-white leading-none tracking-tight">
                 {deck.bpm.toFixed(1)}
               </span>
 
               {/* Current Elapsed Time in Hub */}
-              <span className="text-[9px] font-mono text-slate-300 font-bold mt-1">
+              <span className="text-[8px] font-mono text-slate-300 font-bold mt-0.5">
                 {formatTime(currentTime)}
-              </span>
-
-              {/* Remaining Time in Hub */}
-              <span className="text-[8px] font-mono text-slate-500">
-                {formatRemain(remainingTime)}
               </span>
             </div>
           </div>
         </div>
 
         {/* 3C: Right Pitch & Tempo Console */}
-        <div className="deck-tempo flex flex-col gap-1.5 bg-[#0b0e15] p-2.5 rounded-lg border border-slate-800/80 shrink-0">
-          <div className="deck-tempo__header flex items-center justify-between w-full text-[9px] text-slate-400 font-bold uppercase tracking-wider">
+        <div className="deck-tempo flex flex-col gap-1 bg-[#0b0e15] p-1.5 rounded-md border border-slate-800/80 shrink-0 w-22 sm:w-26">
+          <div className="deck-tempo__header flex items-center justify-between w-full text-[8px] text-slate-400 font-bold uppercase tracking-wider">
             <span>TEMPO</span>
             <output
               aria-live="polite"
-              className={`font-mono font-bold text-xs ${
+              className={`font-mono font-bold text-[9px] ${
                 deck.tempoPitch > 0 ? 'text-emerald-400' : deck.tempoPitch < 0 ? 'text-rose-400' : 'text-slate-300'
               }`}
             >
@@ -727,12 +718,12 @@ export const Deck: React.FC<DeckProps> = ({
           {/* Visible horizontal slider track and thumb with center 0% detent */}
           <div className="relative w-full flex items-center">
             <div
-              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-0.5 h-3 bg-slate-500/70 pointer-events-none z-0"
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-0.5 h-2 bg-slate-500/70 pointer-events-none z-0"
               title="Center 0% Detent"
             />
             <input
               id={`deck-${deck.deckId.toLowerCase()}-tempo-slider`}
-              className="deck-tempo__slider relative z-10"
+              className="deck-tempo__slider relative z-10 w-full h-1 bg-slate-800 rounded appearance-none cursor-pointer"
               type="range"
               min="-16"
               max="16"
@@ -746,7 +737,7 @@ export const Deck: React.FC<DeckProps> = ({
             />
           </div>
 
-          <div className="deck-tempo__scale flex items-center justify-between text-[7px] text-slate-500 font-mono px-0.5" aria-hidden="true">
+          <div className="deck-tempo__scale flex items-center justify-between text-[6px] text-slate-500 font-mono px-0.5" aria-hidden="true">
             <span>-16%</span>
             <span className="text-slate-400 font-bold">0%</span>
             <span>+16%</span>
@@ -757,7 +748,7 @@ export const Deck: React.FC<DeckProps> = ({
               type="button"
               id={`deck-${deck.deckId.toLowerCase()}-tempo-decrease`}
               onClick={() => onPitchNudge(-0.2)}
-              className="flex-1 py-1 bg-slate-900 hover:bg-slate-800 active:bg-slate-700 rounded text-[10px] font-black text-slate-300 border border-slate-800 cursor-pointer transition-colors"
+              className="flex-1 py-0.5 bg-slate-900 hover:bg-slate-800 active:bg-slate-700 rounded text-[9px] font-black text-slate-300 border border-slate-800 cursor-pointer transition-colors"
               title="Nudge Tempo Down (-0.2%)"
               aria-label={`Deck ${deck.deckId} decrease tempo`}
             >
@@ -768,21 +759,21 @@ export const Deck: React.FC<DeckProps> = ({
               id={`deck-${deck.deckId.toLowerCase()}-keylock-btn`}
               onClick={onKeyLockToggle}
               aria-pressed={deck.keyLock}
-              className={`px-2 py-1 rounded text-[8px] font-black border transition-colors cursor-pointer flex items-center justify-center gap-0.5 ${
+              className={`px-1 py-0.5 rounded text-[7px] font-black border transition-colors cursor-pointer flex items-center justify-center gap-0.5 ${
                 deck.keyLock
                   ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.5)]'
                   : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white hover:border-slate-700'
               }`}
               title="Toggle Key Lock (Master Tempo Pitch Lock)"
             >
-              <Lock className="w-2.5 h-2.5 inline mr-0.5" />
-              <span>KEY LOCK</span>
+              <Lock className="w-2 h-2 inline" />
+              <span>LOCK</span>
             </button>
             <button
               type="button"
               id={`deck-${deck.deckId.toLowerCase()}-tempo-increase`}
               onClick={() => onPitchNudge(0.2)}
-              className="flex-1 py-1 bg-slate-900 hover:bg-slate-800 active:bg-slate-700 rounded text-[10px] font-black text-slate-300 border border-slate-800 cursor-pointer transition-colors"
+              className="flex-1 py-0.5 bg-slate-900 hover:bg-slate-800 active:bg-slate-700 rounded text-[9px] font-black text-slate-300 border border-slate-800 cursor-pointer transition-colors"
               title="Nudge Tempo Up (+0.2%)"
               aria-label={`Deck ${deck.deckId} increase tempo`}
             >
@@ -795,15 +786,15 @@ export const Deck: React.FC<DeckProps> = ({
       {/* ========================================================================= */}
       {/* 4. MASTER BOTTOM TRANSPORT CONTROLS: CUE, PLAY/PAUSE, SYNC               */}
       {/* ========================================================================= */}
-      <div className="flex items-center gap-2 pt-1 border-t border-slate-800/90">
+      <div className="flex items-center gap-1.5 pt-1 border-t border-slate-800/90">
         {/* CUE Button */}
         <button
           id={`deck-${deck.deckId.toLowerCase()}-cue-btn`}
           onClick={onCue}
-          className="flex-1 py-2 bg-[#121622] hover:bg-[#181d2e] active:bg-slate-700 text-slate-100 border border-slate-700 rounded-lg font-black tracking-wider text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md transition-all cursor-pointer"
+          className="flex-1 py-1.5 bg-[#121622] hover:bg-[#181d2e] active:bg-slate-700 text-slate-100 border border-slate-700 rounded-md font-black tracking-wider text-xs flex items-center justify-center gap-1 shadow-md transition-all cursor-pointer"
           title="Return to Cue Point or Set Temporary Cue"
         >
-          <RotateCcw className="w-4 h-4 text-cyan-400" />
+          <RotateCcw className="w-3.5 h-3.5 text-cyan-400" />
           <span>CUE</span>
         </button>
 
@@ -811,14 +802,14 @@ export const Deck: React.FC<DeckProps> = ({
         <button
           id={`deck-${deck.deckId.toLowerCase()}-play-btn`}
           onClick={onPlayPause}
-          className={`flex-[1.5] py-2 rounded-lg font-black tracking-wider text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xl transition-all cursor-pointer ${
+          className={`flex-[1.5] py-1.5 rounded-md font-black tracking-wider text-xs flex items-center justify-center gap-1 shadow-lg transition-all cursor-pointer ${
             isActive
               ? deckPlayActive
               : 'bg-[#182030] text-slate-100 hover:bg-[#202b40] border border-slate-600'
           }`}
           title={isActive ? 'Pause Deck Playback' : 'Start Deck Playback'}
         >
-          {isActive ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
+          {isActive ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current" />}
           <span>{isActive ? 'PAUSE' : 'PLAY'}</span>
         </button>
 
@@ -826,14 +817,14 @@ export const Deck: React.FC<DeckProps> = ({
         <button
           id={`deck-${deck.deckId.toLowerCase()}-sync-btn`}
           onClick={onSync}
-          className={`flex-1 py-2 rounded-lg font-black tracking-wider text-xs sm:text-sm border transition-all cursor-pointer flex items-center justify-center gap-1 ${
+          className={`flex-1 py-1.5 rounded-md font-black tracking-wider text-xs border transition-all cursor-pointer flex items-center justify-center gap-1 ${
             deck.syncActive
               ? deckSyncActive
               : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'
           }`}
           title="Beat Sync to Master Deck"
         >
-          <Zap className={`w-3.5 h-3.5 ${deck.syncActive ? 'fill-current' : ''}`} />
+          <Zap className={`w-3 h-3 ${deck.syncActive ? 'fill-current' : ''}`} />
           <span>SYNC</span>
         </button>
       </div>

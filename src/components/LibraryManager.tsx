@@ -528,9 +528,9 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`library-manager h-full flex-1 min-h-0 min-w-0 bg-[#0a0c10] border ${
+      className={`library-manager h-full flex-1 grow min-h-0 min-w-0 bg-[#0a0c10] border ${
         isDraggingOver ? 'border-cyan-400 bg-cyan-950/20' : 'border-slate-800'
-      } rounded-lg p-2 flex flex-col gap-1.5 overflow-hidden transition-colors font-mono select-none ${customClassName || ''}`}
+      } rounded-lg p-1.5 flex flex-col gap-1 overflow-hidden transition-colors font-mono select-none ${customClassName || ''}`}
     >
       {/* Hidden File Inputs */}
       <input
@@ -560,7 +560,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
       {/* ========================================================================= */}
       {/* 1. TOP TOOLBAR & UTILITIES STRIP                                         */}
       {/* ========================================================================= */}
-      <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-1.5 border-b border-slate-800/90 pb-1.5 shrink-0">
+      <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-1 border-b border-slate-800/90 pb-1 shrink-0">
         {/* Left: Crate Drawer Toggle + View Tabs + Drive Indicator */}
         <div className="flex items-center gap-1.5 flex-wrap">
           {/* Crate Tree Drawer Toggle Button */}
@@ -919,7 +919,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
       {/* ========================================================================= */}
       {/* 2. MAIN WORKSPACE: SERATO CRATE TREE + ACTIVE VIEW PANE + UTILITY PANEL   */}
       {/* ========================================================================= */}
-      <div className="library-main-content flex-1 flex flex-col md:flex-row gap-1.5 min-h-0 overflow-hidden">
+      <div className="library-main-content flex-1 grow flex flex-col md:flex-row gap-1.5 min-h-0 overflow-hidden">
         {/* Left: Serato Crate Tree Navigation (Collapsible) */}
         {isCratesVisible && (
           <div className="w-full md:w-52 shrink-0 flex flex-col min-h-0 overflow-hidden">

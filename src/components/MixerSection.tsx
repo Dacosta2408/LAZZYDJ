@@ -197,20 +197,20 @@ export const MixerSection: React.FC<MixerSectionProps> = ({
       <div 
         key={deckId} 
         id={`mixer-channel-${deckId.toLowerCase()}`}
-        className={`flex-1 flex flex-col items-center gap-1.5 bg-[#0b0e15] p-2 rounded-lg border ${colors.border} min-w-[70px] shadow-md`}
+        className={`flex-1 flex flex-col items-center gap-1 bg-[#0b0e15] p-1.5 rounded-lg border ${colors.border} min-w-[64px] shadow-md`}
       >
         {/* Channel & Deck ID Badge + Active Playback Dot */}
-        <div className="flex items-center justify-between w-full pb-1 border-b border-slate-800/80">
+        <div className="flex items-center justify-between w-full pb-0.5 border-b border-slate-800/80">
           <div className="flex items-center gap-1">
-            <span className={`text-[10px] font-black ${colors.text} tracking-wider`}>
+            <span className={`text-[9px] font-black ${colors.text} tracking-wider`}>
               CH {channelNumber}
             </span>
-            <span className="text-[8px] font-bold px-1 rounded bg-slate-900 text-slate-300 border border-slate-800">
+            <span className="text-[7px] font-bold px-1 rounded bg-slate-900 text-slate-300 border border-slate-800">
               {deckId}
             </span>
           </div>
           <div 
-            className={`w-2 h-2 rounded-full transition-all ${
+            className={`w-1.5 h-1.5 rounded-full transition-all ${
               deck.isPlaying ? 'animate-pulse' : 'opacity-30'
             }`}
             style={{ backgroundColor: colors.hex }}
@@ -221,7 +221,7 @@ export const MixerSection: React.FC<MixerSectionProps> = ({
 
         {/* GAIN Trim */}
         <div className="flex flex-col items-center w-full">
-          <div className="w-full flex items-center justify-between text-[8px] text-slate-400">
+          <div className="w-full flex items-center justify-between text-[7px] text-slate-400">
             <span>GAIN</span>
             <span className="font-mono text-slate-300">{Math.round(deck.gain * 100)}%</span>
           </div>
@@ -233,21 +233,21 @@ export const MixerSection: React.FC<MixerSectionProps> = ({
             step="0.05"
             value={deck.gain}
             onChange={(e) => onGainChange(deckId, parseFloat(e.target.value))}
-            className={`w-full h-1.5 bg-slate-800 rounded appearance-none cursor-pointer ${colors.accent} focus-visible:ring-1 focus-visible:ring-cyan-400`}
+            className={`w-full h-1 bg-slate-800 rounded appearance-none cursor-pointer ${colors.accent} focus-visible:ring-1 focus-visible:ring-cyan-400`}
             aria-label={`Channel ${channelNumber} Deck ${deckId} Gain`}
             title={`Channel ${channelNumber} Gain: ${Math.round(deck.gain * 100)}%`}
           />
         </div>
 
         {/* 3-Band Equalizer (HIGH, MID, LOW) with Tactical Kill Buttons */}
-        <div className="flex flex-col items-center gap-1 w-full pt-1 border-t border-slate-800/80">
+        <div className="flex flex-col items-center gap-0.5 w-full pt-0.5 border-t border-slate-800/80">
           {/* HIGH BAND */}
-          <div className="w-full flex items-center justify-between text-[8px]">
+          <div className="w-full flex items-center justify-between text-[7.5px]">
             <div className="flex items-center gap-1">
               <span className="text-slate-400 font-bold">HI</span>
               <button
                 onClick={() => onEqChange(deckId, 'high', deck.eqHigh <= -24 ? 0 : -26)}
-                className={`px-1 py-0.2 rounded text-[7px] font-black border transition-colors cursor-pointer ${
+                className={`px-1 py-0.2 rounded text-[6.5px] font-black border transition-colors cursor-pointer ${
                   deck.eqHigh <= -24
                     ? 'bg-rose-950 text-rose-300 border-rose-600'
                     : 'bg-slate-900 text-slate-500 border-slate-800 hover:text-slate-300'
@@ -270,18 +270,18 @@ export const MixerSection: React.FC<MixerSectionProps> = ({
             step="0.5"
             value={deck.eqHigh}
             onChange={(e) => onEqChange(deckId, 'high', parseFloat(e.target.value))}
-            className={`w-full h-1.5 bg-slate-800 rounded appearance-none cursor-pointer ${colors.accent} focus-visible:ring-1 focus-visible:ring-cyan-400`}
+            className={`w-full h-1 bg-slate-800 rounded appearance-none cursor-pointer ${colors.accent} focus-visible:ring-1 focus-visible:ring-cyan-400`}
             aria-label={`Channel ${channelNumber} Deck ${deckId} High EQ`}
             title={`High: ${deck.eqHigh > 0 ? `+${deck.eqHigh}` : deck.eqHigh} dB`}
           />
 
           {/* MID BAND */}
-          <div className="w-full flex items-center justify-between text-[8px]">
+          <div className="w-full flex items-center justify-between text-[7.5px]">
             <div className="flex items-center gap-1">
               <span className="text-slate-400 font-bold">MID</span>
               <button
                 onClick={() => onEqChange(deckId, 'mid', deck.eqMid <= -24 ? 0 : -26)}
-                className={`px-1 py-0.2 rounded text-[7px] font-black border transition-colors cursor-pointer ${
+                className={`px-1 py-0.2 rounded text-[6.5px] font-black border transition-colors cursor-pointer ${
                   deck.eqMid <= -24
                     ? 'bg-rose-950 text-rose-300 border-rose-600'
                     : 'bg-slate-900 text-slate-500 border-slate-800 hover:text-slate-300'
@@ -304,18 +304,18 @@ export const MixerSection: React.FC<MixerSectionProps> = ({
             step="0.5"
             value={deck.eqMid}
             onChange={(e) => onEqChange(deckId, 'mid', parseFloat(e.target.value))}
-            className={`w-full h-1.5 bg-slate-800 rounded appearance-none cursor-pointer ${colors.accent} focus-visible:ring-1 focus-visible:ring-cyan-400`}
+            className={`w-full h-1 bg-slate-800 rounded appearance-none cursor-pointer ${colors.accent} focus-visible:ring-1 focus-visible:ring-cyan-400`}
             aria-label={`Channel ${channelNumber} Deck ${deckId} Mid EQ`}
             title={`Mid: ${deck.eqMid > 0 ? `+${deck.eqMid}` : deck.eqMid} dB`}
           />
 
           {/* LOW BAND */}
-          <div className="w-full flex items-center justify-between text-[8px]">
+          <div className="w-full flex items-center justify-between text-[7.5px]">
             <div className="flex items-center gap-1">
               <span className="text-slate-400 font-bold">LOW</span>
               <button
                 onClick={() => onEqChange(deckId, 'low', deck.eqLow <= -24 ? 0 : -26)}
-                className={`px-1 py-0.2 rounded text-[7px] font-black border transition-colors cursor-pointer ${
+                className={`px-1 py-0.2 rounded text-[6.5px] font-black border transition-colors cursor-pointer ${
                   deck.eqLow <= -24
                     ? 'bg-rose-950 text-rose-300 border-rose-600'
                     : 'bg-slate-900 text-slate-500 border-slate-800 hover:text-slate-300'
@@ -338,18 +338,18 @@ export const MixerSection: React.FC<MixerSectionProps> = ({
             step="0.5"
             value={deck.eqLow}
             onChange={(e) => onEqChange(deckId, 'low', parseFloat(e.target.value))}
-            className={`w-full h-1.5 bg-slate-800 rounded appearance-none cursor-pointer ${colors.accent} focus-visible:ring-1 focus-visible:ring-cyan-400`}
+            className={`w-full h-1 bg-slate-800 rounded appearance-none cursor-pointer ${colors.accent} focus-visible:ring-1 focus-visible:ring-cyan-400`}
             aria-label={`Channel ${channelNumber} Deck ${deckId} Low EQ`}
             title={`Low: ${deck.eqLow > 0 ? `+${deck.eqLow}` : deck.eqLow} dB`}
           />
         </div>
 
         {/* DUAL SWEEP FILTER (-100 LowPass to +100 HighPass) */}
-        <div className="flex flex-col items-center w-full pt-1 border-t border-slate-800/80">
-          <div className="w-full flex items-center justify-between text-[8px]">
+        <div className="flex flex-col items-center w-full pt-0.5 border-t border-slate-800/80">
+          <div className="w-full flex items-center justify-between text-[7.5px]">
             <span className="text-slate-400 font-bold">FILTER</span>
             <span 
-              className={`font-mono text-[7px] font-bold ${
+              className={`font-mono text-[6.5px] font-bold ${
                 deck.filter < 0 ? 'text-sky-400' : deck.filter > 0 ? 'text-amber-400' : 'text-slate-500'
               }`}
             >
@@ -365,7 +365,7 @@ export const MixerSection: React.FC<MixerSectionProps> = ({
             value={deck.filter}
             onChange={(e) => onFilterChange(deckId, parseFloat(e.target.value))}
             onDoubleClick={() => onFilterChange(deckId, 0)}
-            className={`w-full h-1.5 bg-slate-800 rounded appearance-none cursor-pointer ${colors.accent} focus-visible:ring-1 focus-visible:ring-cyan-400`}
+            className={`w-full h-1 bg-slate-800 rounded appearance-none cursor-pointer ${colors.accent} focus-visible:ring-1 focus-visible:ring-cyan-400`}
             aria-label={`Channel ${channelNumber} Deck ${deckId} Filter`}
             title={`Filter: ${deck.filter} (Double-click to reset flat)`}
           />
@@ -376,24 +376,24 @@ export const MixerSection: React.FC<MixerSectionProps> = ({
           id={`mixer-pfl-${deckId.toLowerCase()}`}
           onClick={() => togglePfl(deckId)}
           aria-pressed={pfl}
-          className={`w-full py-1 rounded text-[8px] font-bold border transition-colors flex items-center justify-center gap-1 cursor-pointer ${
+          className={`w-full py-0.5 rounded text-[7.5px] font-bold border transition-colors flex items-center justify-center gap-1 cursor-pointer ${
             pfl 
               ? 'bg-amber-400 text-slate-950 border-amber-300 font-black shadow-[0_0_8px_rgba(251,191,36,0.5)]' 
               : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200'
           }`}
           title={`Headphone Cue Channel ${channelNumber} (${deckId})`}
         >
-          <Headphones className="w-3 h-3" />
+          <Headphones className="w-2.5 h-2.5" />
           <span>CUE</span>
         </button>
 
         {/* Channel Level Fader & Segmented VU Meter */}
-        <div className="mixer-channel__level w-full flex flex-col items-center gap-1 pt-1.5 border-t border-slate-800/80">
-          <div className="w-full flex items-center justify-between text-[8px] text-slate-400 font-bold px-0.5">
+        <div className="mixer-channel__level w-full flex flex-col items-center gap-0.5 pt-1 border-t border-slate-800/80">
+          <div className="w-full flex items-center justify-between text-[7px] text-slate-400 font-bold px-0.5">
             <label htmlFor={`mixer-volume-${deckId.toLowerCase()}`}>LEVEL</label>
             <output
               htmlFor={`mixer-volume-${deckId.toLowerCase()}`}
-              className={`font-mono text-[8px] font-bold ${colors.text}`}
+              className={`font-mono text-[7px] font-bold ${colors.text}`}
             >
               {Math.round(deck.volume * 100)}%
             </output>
@@ -402,27 +402,25 @@ export const MixerSection: React.FC<MixerSectionProps> = ({
           <div className="flex items-center justify-center gap-1.5 w-full my-0.5">
             {/* LED VU Meter */}
             <div 
-              className="flex flex-col gap-0.5 h-32 w-1.5 justify-end bg-slate-950 p-0.5 rounded border border-slate-800/60 shrink-0"
+              className="flex flex-col gap-0.5 h-16 w-1.5 justify-end bg-slate-950 p-0.5 rounded border border-slate-800/60 shrink-0"
               role="meter"
               aria-label={`Channel ${channelNumber} Level`}
               aria-valuenow={Math.round(deck.volume * 100)}
             >
-              {[...Array(10)].map((_, i) => (
+              {[...Array(8)].map((_, i) => (
                 <div
                   key={i}
-                  className={`w-full h-2 rounded-xs transition-opacity ${
-                    i > 7 ? 'bg-red-500' : i > 5 ? 'bg-amber-400' : colors.text.replace('text-', 'bg-')
-                  } ${deck.isPlaying && deck.volume > (9 - i) * 0.1 ? 'opacity-100 shadow-[0_0_4px_currentColor]' : 'opacity-20'}`}
+                  className={`w-full h-1.5 rounded-xs transition-opacity ${
+                    i > 5 ? 'bg-red-500' : i > 4 ? 'bg-amber-400' : colors.text.replace('text-', 'bg-')
+                  } ${deck.isPlaying && deck.volume > (7 - i) * 0.12 ? 'opacity-100 shadow-[0_0_4px_currentColor]' : 'opacity-20'}`}
                 />
               ))}
             </div>
 
             {/* Fader Scale Ticks */}
-            <div className="flex flex-col justify-between h-28 text-[6px] text-slate-500 font-mono select-none pointer-events-none py-0.5 shrink-0" aria-hidden="true">
+            <div className="flex flex-col justify-between h-14 text-[6px] text-slate-500 font-mono select-none pointer-events-none py-0.5 shrink-0" aria-hidden="true">
               <span>10</span>
-              <span>7</span>
               <span>5</span>
-              <span>3</span>
               <span>0</span>
             </div>
 
@@ -560,7 +558,7 @@ export const MixerSection: React.FC<MixerSectionProps> = ({
                 deckB={deckB}
                 onSeekDeckA={onSeekDeckA}
                 onSeekDeckB={onSeekDeckB}
-                height={170}
+                height={84}
               />
 
               {/* Compact Quick Transition FX Panel (Real Web Audio presets) */}
@@ -671,7 +669,7 @@ export const MixerSection: React.FC<MixerSectionProps> = ({
                 deckB={deckB}
                 onSeekDeckA={onSeekDeckA}
                 onSeekDeckB={onSeekDeckB}
-                height={170}
+                height={84}
               />
 
               {/* Compact Quick Transition FX Panel (Real Web Audio presets) */}
@@ -807,7 +805,7 @@ export const MixerSection: React.FC<MixerSectionProps> = ({
       {/* 4. Master Output Section (Always Visible, Dual L/R Meters, Peak-Hold, Clip, Master Volume) */}
       <div 
         id="mixer-master-output-strip"
-        className="pt-2 border-t border-slate-800 flex flex-col gap-1.5 bg-[#090b10] p-2 rounded-md border border-slate-800/90"
+        className="pt-1 border-t border-slate-800 flex flex-col gap-1 bg-[#090b10] p-1.5 rounded-md border border-slate-800/90"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1">

@@ -1,6 +1,15 @@
 @import "tailwindcss";
 
 @layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    overflow: hidden;
+  }
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   }
@@ -139,13 +148,13 @@
    ========================================================================== */
 
 .mixer-channel {
-  min-width: 80px;
+  min-width: 64px;
   min-height: 0;
 }
 
 .mixer-channel__level {
-  min-width: 48px;
-  min-height: 140px;
+  min-width: 40px;
+  min-height: 72px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -153,10 +162,10 @@
 
 .mixer-channel__fader-wrap {
   position: relative;
-  width: 36px;
-  height: 130px;
-  min-width: 36px;
-  min-height: 130px;
+  width: 28px;
+  height: 68px;
+  min-width: 28px;
+  min-height: 68px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -166,8 +175,8 @@
 /* Physical recessed fader track slot */
 .mixer-channel__fader-track {
   position: absolute;
-  width: 6px;
-  height: 114px;
+  width: 5px;
+  height: 56px;
   background: #080a10;
   border: 1px solid #1e293b;
   border-radius: 3px;
@@ -186,15 +195,15 @@
   transition: height 0.05s linear;
 }
 
-/* Horizontal input rotated -90deg inside 36x130px wrapper */
+/* Horizontal input rotated -90deg inside wrapper */
 .mixer-channel__fader {
   -webkit-appearance: none;
   appearance: none;
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 114px;
-  height: 36px;
+  width: 56px;
+  height: 28px;
   margin: 0;
   padding: 0;
   transform: translate(-50%, -50%) rotate(-90deg);
@@ -206,25 +215,25 @@
 
 .mixer-channel__fader::-webkit-slider-runnable-track {
   width: 100%;
-  height: 36px;
+  height: 28px;
   background: transparent;
   border: none;
 }
 
 .mixer-channel__fader::-moz-range-track {
   width: 100%;
-  height: 36px;
+  height: 28px;
   background: transparent;
   border: none;
 }
 
-/* Fader Cap: 16px wide along track, 30px tall perpendicular -> becomes 30px wide, 16px tall after -90deg rotation */
+/* Fader Cap: 14px wide along track, 24px tall perpendicular */
 .mixer-channel__fader::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 16px;
-  height: 30px;
-  margin-top: 3px; /* (36px track - 30px thumb) / 2 = 3px */
+  width: 14px;
+  height: 24px;
+  margin-top: 2px;
   border-radius: 2px;
   background: linear-gradient(180deg, #f1f5f9 0%, #cbd5e1 45%, #94a3b8 50%, #475569 55%, #334155 100%);
   border: 1px solid rgba(255, 255, 255, 0.85);
@@ -234,8 +243,8 @@
 }
 
 .mixer-channel__fader::-moz-range-thumb {
-  width: 16px;
-  height: 30px;
+  width: 14px;
+  height: 24px;
   border-radius: 2px;
   background: linear-gradient(180deg, #f1f5f9 0%, #cbd5e1 45%, #94a3b8 50%, #475569 55%, #334155 100%);
   border: 1px solid rgba(255, 255, 255, 0.85);
@@ -420,16 +429,29 @@ input[type=range].h-1\.5::-moz-range-track {
 }
 
 /* ==========================================================================
-   LAZZYDJ Shell & Resizable Splitter Workstation Layout
+   LAZZYDJ Shell & Natural Vertical Page Layout
    ========================================================================== */
 
+html {
+  scroll-behavior: smooth;
+  min-height: 100%;
+}
+
+body {
+  min-height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
 .app-shell {
-  min-height: 100dvh;
-  height: 100dvh;
+  min-height: 100vh;
+  height: auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: visible;
+  padding-bottom: 2rem;
 }
 
 .app-shell--library-maximized {
@@ -437,20 +459,19 @@ input[type=range].h-1\.5::-moz-range-track {
 }
 
 .app-workspace-split {
-  flex: 1 1 auto;
-  min-height: 0;
+  width: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .deck-mixer-pane {
+  width: 100%;
   flex: 0 0 auto;
-  min-height: 300px;
+  min-height: auto;
   min-width: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: visible;
 }
 
 .app-shell--library-maximized .deck-mixer-pane {
@@ -460,63 +481,61 @@ input[type=range].h-1\.5::-moz-range-track {
 }
 
 .vertical-resize-handle {
-  flex: 0 0 10px;
-  height: 10px;
-  min-height: 10px;
-  max-height: 10px;
-  cursor: ns-resize;
-  touch-action: none;
+  width: 100%;
+  flex: 0 0 auto;
   user-select: none;
   position: relative;
-  z-index: 30;
+  z-index: 20;
 }
 
 .library-pane {
-  flex: 1 1 auto;
-  min-height: 320px;
+  width: 100%;
+  flex: 0 0 auto;
+  min-height: 680px;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
 }
 
 /* Backward compatibility aliases */
 .workspace-region {
   flex: 0 0 auto;
-  min-height: 300px;
+  min-height: auto;
   min-width: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: visible;
 }
 
 .library-region {
-  flex: 1 1 auto;
-  min-height: 320px;
+  flex: 0 0 auto;
+  min-height: 680px;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .library-manager {
-  height: 100%;
-  flex: 1 1 auto;
-  min-height: 0;
-  min-width: 0;
+  min-height: 660px;
   display: flex;
   flex-direction: column;
 }
 
 .library-main-content {
-  flex: 1 1 auto;
-  min-height: 0;
-  min-width: 0;
-  overflow: hidden;
+  min-height: 540px;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (min-width: 768px) {
+  .library-main-content {
+    flex-direction: row;
+  }
 }
 
 .library-track-list-scroll {
-  flex: 1 1 auto;
-  min-height: 180px;
+  min-height: 480px;
+  max-height: 720px;
   min-width: 0;
   overflow-x: auto;
   overflow-y: auto;
@@ -524,31 +543,32 @@ input[type=range].h-1\.5::-moz-range-track {
 }
 
 .library-crates-scroll {
-  min-height: 0;
+  min-height: 480px;
+  max-height: 720px;
   min-width: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
 #track-table-scroll-container {
-  min-height: 0;
+  min-height: 480px;
+  max-height: 720px;
   min-width: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
-/* Fallback for short screens or high browser zoom (125%, 150%) so library remains fully reachable */
+/* Compact layout for shorter displays (e.g. laptop displays or browser zoom):
+   Maintains strict full-screen 100dvh workstation without any page-level scrolling. */
 @media (max-height: 820px) {
-  .app-shell {
-    height: auto;
-    min-height: 100dvh;
-    overflow-y: auto;
+  .deck {
+    padding: 0.5rem;
+    gap: 0.375rem;
   }
 
-  .app-workspace-split {
-    flex: 0 0 auto;
-    min-height: calc(300px + 10px + 320px);
-    overflow: visible;
+  #central-mixer-hub {
+    padding: 0.5rem;
+    gap: 0.375rem;
   }
 }
 
