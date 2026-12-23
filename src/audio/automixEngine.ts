@@ -156,6 +156,7 @@ export interface AutomixEventListenerMap {
   stateChange: (newState: AutomixState, prevState: AutomixState) => void;
   queueUpdate: (queue: Track[]) => void;
   error: (error: AutomixError) => void;
+  crossfader: (position: number) => void;
   mashupWarning: (event: { outgoingTrack: Track; incomingTrack: Track; safety: MashupSafetyCheck }) => void;
 }
 
@@ -165,7 +166,7 @@ export interface AutomixEventListenerMap {
 
 export const DEFAULT_AUTOMIX_CONFIG: AutomixConfig = {
   transitionMode: 'SMOOTH',
-  phraseLengthBars: 32,
+  phraseLengthBars: 16,
   beatsPerBar: 4,
   crossfadeCurve: 'logarithmic',
   syncTempo: true,
@@ -177,7 +178,7 @@ export const DEFAULT_AUTOMIX_CONFIG: AutomixConfig = {
   allowHalfDoubleTempo: true,
   minOutroDurationSeconds: 15,
   autoEqBassSwap: true,
-  unloadBuffersAfterPlay: true,
+  unloadBuffersAfterPlay: false,
   preCueLeadTimeSeconds: 8,
 };
 
@@ -202,10 +203,16 @@ export class AutomixEngine {
   private audioCtx: AudioContext | null = null;
 
   // Active transition monitoring
-  private activeTransition: TransitionPoint | null = null;
   private transitionEventData: TransitionEvent | null = null;
-  private transitionProgressTimer: number | null = null;
-  private monitorIntervalId: number | null = null;
+  private monitorIntervalId: ReturnType<typeof setInterval> | null = null;
+
+  // Session state
+  private running = false;
+  private standbyReady = false;
+  private holdAutoMix = false;
+  private mix: { start: number; duration: number; bassSwapped: boolean } | null = null;
+  private glide: { deckId: DeckId; from: number; start: number } | null = null;
+  private pool: Track[] = [];
 
   // Event Listeners
   private listeners: {
@@ -219,6 +226,7 @@ export class AutomixEngine {
     stateChange: new Set(),
     queueUpdate: new Set(),
     error: new Set(),
+    crossfader: new Set(),
     mashupWarning: new Set(),
   };
 
@@ -303,7 +311,9 @@ export class AutomixEngine {
    * Updates configuration dynamically
    */
   public updateConfig(newConfig: Partial<AutomixConfig>) {
+    const harmonicTurnedOn = newConfig.harmonicMixing === true && !this.config.harmonicMixing;
     this.config = { ...this.config, ...newConfig };
+    if (harmonicTurnedOn) this.orderQueueByKey();
   }
 
   // ==========================================================================
@@ -322,15 +332,10 @@ export class AutomixEngine {
    */
   public setQueue(tracks: Track[]) {
     this.playlistQueue = [...tracks];
+    this.remember(tracks);
     this.emit('queueUpdate', this.getQueue());
 
-    // If automix is actively running and standby deck is empty, auto-load next track
-    if (this.state !== 'IDLE' && this.playlistQueue.length > 0) {
-      const standbyDeck = this.standbyDeckId === 'A' ? audioEngine?.deckA : audioEngine?.deckB;
-      if (!standbyDeck?.track) {
-        this.autoLoadNextTrack();
-      }
-    }
+    this.fillStandby();
   }
 
   /**
@@ -339,15 +344,10 @@ export class AutomixEngine {
   public enqueue(tracks: Track | Track[]) {
     const toAdd = Array.isArray(tracks) ? tracks : [tracks];
     this.playlistQueue.push(...toAdd);
+    this.remember(toAdd);
     this.emit('queueUpdate', this.getQueue());
 
-    // If automix is actively running and standby deck is empty, auto-load next track
-    if (this.state !== 'IDLE' && this.playlistQueue.length > 0) {
-      const standbyDeck = this.standbyDeckId === 'A' ? audioEngine?.deckA : audioEngine?.deckB;
-      if (!standbyDeck?.track) {
-        this.autoLoadNextTrack();
-      }
-    }
+    this.fillStandby();
   }
 
   /**
@@ -365,6 +365,7 @@ export class AutomixEngine {
     const idx = this.playlistQueue.findIndex((t) => t.id === trackId);
     if (idx !== -1) {
       this.playlistQueue.splice(idx, 1);
+      this.pool = this.pool.filter((t) => t.id !== trackId);
       this.emit('queueUpdate', this.getQueue());
       return true;
     }
@@ -376,6 +377,7 @@ export class AutomixEngine {
    */
   public clearQueue() {
     this.playlistQueue = [];
+    this.pool = [];
     this.emit('queueUpdate', []);
   }
 
@@ -569,100 +571,67 @@ export class AutomixEngine {
   // DECK MANAGEMENT & AUTOMATIC LOADING
   // ==========================================================================
 
-  /**
-   * Auto-loads the next suitable track from the playlist queue into the standby deck.
-   * If harmonic mixing is enabled, searches for Camelot key compatibility.
-   */
-  public autoLoadNextTrack(): boolean {
-    if (this.playlistQueue.length === 0) {
-      this.emit('error', {
-        code: 'EMPTY_PLAYLIST',
-        message: 'Playlist queue is empty. Cannot auto-load next track.',
-      });
-      return false;
+  private orderQueueByKey() {
+    const left = [...this.playlistQueue];
+    const ordered: Track[] = [];
+    let key = audioEngine.getDeck(this.activeDeckId)?.track?.camelotKey;
+    while (left.length) {
+      const match = left.findIndex((t) => key && t.camelotKey && this.isHarmonicallyCompatible(key, t.camelotKey));
+      const [next] = left.splice(Math.max(0, match), 1);
+      ordered.push(next);
+      key = next.camelotKey;
     }
-
-    const standbyDeckId = this.standbyDeckId;
-    const activeDeck = this.activeDeckId === 'A' ? audioEngine?.deckA : audioEngine?.deckB;
-    const currentTrack = activeDeck?.track || null;
-
-    let selectedIndex = 0;
-
-    // Multi-criteria selection: Genre compatibility, Harmonic Camelot key, and Energy flow
-    if (currentTrack && this.playlistQueue.length > 1) {
-      const bestIdx = this.findBestNextTrackIndex(currentTrack);
-      if (bestIdx !== -1) {
-        selectedIndex = bestIdx;
-      }
-    } else if (this.config.harmonicMixing && currentTrack && currentTrack.camelotKey) {
-      const compatibleIdx = this.findHarmonicMatchIndex(currentTrack.camelotKey);
-      if (compatibleIdx !== -1) {
-        selectedIndex = compatibleIdx;
-      }
-    }
-
-    // Dequeue track
-    const [nextTrack] = this.playlistQueue.splice(selectedIndex, 1);
+    this.playlistQueue = ordered;
     this.emit('queueUpdate', this.getQueue());
+  }
 
-    this.setState('LOADING');
+  /** Keeps every track seen this session so the set can repeat when the queue runs out */
+  private remember(tracks: Track[]) {
+    for (const t of tracks) {
+      if (!this.pool.some((p) => p.id === t.id)) this.pool.push(t);
+    }
+  }
 
-    try {
-      // Check audioBuffer presence in browser environment
-      if (!nextTrack.audioBuffer && typeof window !== 'undefined') {
-        throw new Error(`Track "${nextTrack.title}" has no decoded audio buffer.`);
-      }
+  /** Takes the next playable track, in the order shown in the queue */
+  private takeNext(): Track | null {
+    if (this.playlistQueue.length === 0) {
+      const onDeck = [audioEngine.deckA?.track?.id, audioEngine.deckB?.track?.id];
+      this.playlistQueue = this.pool.filter((t) => !onDeck.includes(t.id));
+      this.shuffleQueue();
+    }
+    let next = this.playlistQueue.shift();
+    while (next && !next.audioBuffer && typeof window !== 'undefined') {
+      this.emit('error', { code: 'LOAD_FAILURE', message: `Skipped "${next.title}": no audio loaded.` });
+      next = this.playlistQueue.shift();
+    }
+    this.emit('queueUpdate', this.getQueue());
+    return next ?? null;
+  }
 
-      // Check BPM mismatch against active deck
-      if (currentTrack && this.config.syncTempo) {
-        const sync = this.calculateBpmSync(currentTrack.bpm, nextTrack.bpm);
-        if (!sync.isCompatible) {
-          this.emit('error', {
-            code: 'BPM_MISMATCH_EXCEEDED',
-            message: `BPM mismatch between "${currentTrack.title}" (${currentTrack.bpm} BPM) and "${nextTrack.title}" (${nextTrack.bpm} BPM) exceeds ${this.config.maxBpmMismatch * 100}%.`,
-            details: {
-              outgoingBpm: currentTrack.bpm,
-              incomingBpm: nextTrack.bpm,
-              mismatch: sync.mismatchPercentage,
-            },
-          });
-        }
-      }
+  private loadInto(deckId: DeckId, track: Track) {
+    void audioEngine.loadTrack(deckId, track);
+    audioEngine.setPlaybackRate(deckId, 1);
+    this.emit('trackLoad', deckId, track);
+  }
 
-      // Check Genre Compatibility & Mashup Safety
-      if (currentTrack && currentTrack.genre && nextTrack.genre) {
-        const bpmRatio = currentTrack.bpm > 0 ? Math.abs(currentTrack.bpm - nextTrack.bpm) / currentTrack.bpm : 0;
-        const safety = checkMashupSafety(currentTrack.genre, nextTrack.genre, bpmRatio, {
-          energy1: currentTrack.energy,
-          energy2: nextTrack.energy,
-        });
+  private fillStandby() {
+    if (!this.running || this.mix || this.standbyReady) return;
+    const next = this.takeNext();
+    if (!next) return;
+    this.loadInto(this.standbyDeckId, next);
+    this.standbyReady = true;
+  }
 
-        if (safety.needsConfirmation) {
-          this.emit('mashupWarning', {
-            outgoingTrack: currentTrack,
-            incomingTrack: nextTrack,
-            safety,
-          });
-        }
-      }
-
-      // Load into audio engine deck if available
-      if (audioEngine && typeof audioEngine.loadTrack === 'function') {
-        audioEngine.loadTrack(standbyDeckId, nextTrack);
-      }
-      this.emit('trackLoad', standbyDeckId, nextTrack);
-
-      this.setState(activeDeck?.isPlaying ? 'PLAYING' : 'CUEING');
-      return true;
-    } catch (err) {
-      this.emit('error', {
-        code: 'LOAD_FAILURE',
-        message: `Failed to load track "${nextTrack.title}" into Deck ${standbyDeckId}.`,
-        details: { error: String(err) },
-      });
-      this.setState('IDLE');
+  /** Loads the next queued track onto the standby deck */
+  public autoLoadNextTrack(): boolean {
+    const next = this.takeNext();
+    if (!next) {
+      this.emit('error', { code: 'EMPTY_PLAYLIST', message: 'Playlist queue is empty.' });
       return false;
     }
+    this.loadInto(this.standbyDeckId, next);
+    this.standbyReady = true;
+    return true;
   }
 
   /**
@@ -800,407 +769,277 @@ export class AutomixEngine {
   }
 
   // ==========================================================================
-  // PLAYBACK MONITORING & TRANSITION TRIGGER
+  // PLAYBACK MONITORING & TRANSITIONS
   // ==========================================================================
 
-  /**
-   * Starts the automix background monitoring loop.
-   * Periodically checks active deck playback position to trigger pre-cueing and transitions.
-   */
+  private side(deckId: DeckId) {
+    return deckId === 'A' ? -1 : 1;
+  }
+
+  private rate(deckId: DeckId) {
+    const deck = audioEngine.getDeck(deckId);
+    return deck.playbackRate * deck.timeStretchRatio || 1;
+  }
+
+  private setCrossfader(position: number) {
+    audioEngine.updateCrossfader(position);
+    this.emit('crossfader', position);
+  }
+
+  public isRunning() {
+    return this.running;
+  }
+
+  /** Plays the current deck without restarting the session (used by resume) */
+  public resume() {
+    if (this.running) audioEngine.play(this.activeDeckId);
+  }
+
+  /** Starts an automix session. A deck that is already playing keeps playing. */
   public start() {
+    if (this.running) return;
     this.getAudioContext();
 
-    if (this.monitorIntervalId) {
-      clearInterval(this.monitorIntervalId);
-      this.monitorIntervalId = null;
+    const a = audioEngine.deckA;
+    const b = audioEngine.deckB;
+    if (this.playlistQueue.length === 0 && !a?.isPlaying && !b?.isPlaying && !a?.track) {
+      this.emit('error', { code: 'EMPTY_PLAYLIST', message: 'Add tracks to the queue before starting Automix.' });
+      return;
     }
 
-    const activeDeck = this.activeDeckId === 'A' ? audioEngine?.deckA : audioEngine?.deckB;
-    const standbyDeck = this.standbyDeckId === 'A' ? audioEngine?.deckA : audioEngine?.deckB;
+    let active: DeckId = 'A';
+    if (b?.isPlaying && (!a?.isPlaying || audioEngine.getCrossfaderPosition() > 0)) active = 'B';
+    this.activeDeckId = active;
+    this.standbyDeckId = active === 'A' ? 'B' : 'A';
+    audioEngine.pause(this.standbyDeckId);
 
-    // Auto-load into active deck if empty
-    if (!activeDeck?.track && this.playlistQueue.length > 0) {
-      this.autoLoadNextTrack();
+    this.remember(this.playlistQueue);
+    if (!audioEngine.getDeck(active).isPlaying) {
+      const first = this.takeNext();
+      if (first) this.loadInto(active, first);
+      audioEngine.play(active, 0);
     }
-    // Auto-load into standby deck if empty
-    if (!standbyDeck?.track && this.playlistQueue.length > 0) {
-      this.autoLoadNextTrack();
-    }
-
-    const updatedActiveDeck = this.activeDeckId === 'A' ? audioEngine?.deckA : audioEngine?.deckB;
-    if (updatedActiveDeck && !updatedActiveDeck.isPlaying && updatedActiveDeck.track) {
-      if (audioEngine && typeof audioEngine.play === 'function') {
-        audioEngine.play(this.activeDeckId);
-      }
-      this.setState('PLAYING');
-    } else if (this.state === 'IDLE') {
-      this.setState(updatedActiveDeck?.track ? 'PLAYING' : 'LOADING');
+    if (!audioEngine.getDeck(active).isPlaying) {
+      this.emit('error', { code: 'DECK_NOT_READY', message: 'Automix could not start playback.' });
+      return;
     }
 
-    // Run high-frequency monitor (every 100ms)
-    const setIntervalFn = typeof window !== 'undefined' ? window.setInterval : setInterval;
-    this.monitorIntervalId = setIntervalFn(() => {
-      this.tick();
-    }, 100) as unknown as number;
+    this.running = true;
+    this.standbyReady = false;
+    this.holdAutoMix = false;
+    this.glide = null;
+    audioEngine.setEq('A', 0, 0, 0);
+    audioEngine.setEq('B', 0, 0, 0);
+    this.setCrossfader(this.side(active));
+    this.fillStandby();
+    this.setState('PLAYING');
+    this.monitorIntervalId = setInterval(() => this.tick(), 50);
   }
 
   /**
-   * Stops the automix engine and halts active monitoring
+   * Stops automix and silences the decks.
+   * Pass keepPlaying when only switching back to a manual view.
    */
-  public stop() {
-    if (this.monitorIntervalId) {
+  public stop(keepPlaying = false) {
+    if (this.monitorIntervalId !== null) {
       clearInterval(this.monitorIntervalId);
       this.monitorIntervalId = null;
     }
-    if (this.transitionProgressTimer) {
-      cancelAnimationFrame(this.transitionProgressTimer);
-      this.transitionProgressTimer = null;
+    this.cancelMix();
+    this.running = false;
+    this.standbyReady = false;
+    this.glide = null;
+    if (!keepPlaying) {
+      for (const id of ['A', 'B', 'C', 'D'] as const) audioEngine.stop(id);
+      this.resetDecks();
+      this.setCrossfader(0);
     }
-    this.activeTransition = null;
     this.setState('IDLE');
   }
 
-  /**
-   * Internal tick: monitors playback position for transition triggers
-   */
   private tick() {
-    if (this.state === 'MIXING' || this.state === 'LOADING') return;
+    if (!this.running) return;
+    if (this.mix) {
+      this.advanceMix();
+      return;
+    }
 
-    const activeDeck = this.activeDeckId === 'A' ? audioEngine.deckA : audioEngine.deckB;
-    const standbyDeck = this.standbyDeckId === 'A' ? audioEngine.deckA : audioEngine.deckB;
+    const deck = audioEngine.getDeck(this.activeDeckId);
+    if (!deck.track) return;
 
-    if (!activeDeck.track || !activeDeck.isPlaying) {
-      // If standby deck has track and queue is ready, start it
-      if (standbyDeck.track && !standbyDeck.isPlaying && this.state === 'CUEING') {
-        this.swapDecks();
-        audioEngine.play(this.activeDeckId);
-        this.setState('PLAYING');
+    if (!deck.isPlaying) {
+      // Finished on its own: move on. Paused by the user: wait.
+      if (deck.ended) {
+        this.fillStandby();
+        if (this.standbyReady) this.beginMix(0.1);
       }
       return;
     }
 
-    const currentTrackTime = audioEngine.getCurrentTime(this.activeDeckId);
-    const duration = activeDeck.track.duration;
-
-    // 1. Check if standby deck needs to be loaded
-    if (!standbyDeck.track && this.playlistQueue.length > 0) {
-      this.autoLoadNextTrack();
-      return;
+    // Ease the new track back to its natural tempo after a synced mix
+    if (this.glide) {
+      const p = Math.min(1, (this.getAudioContext().currentTime - this.glide.start) / 16);
+      audioEngine.setPlaybackRate(this.glide.deckId, this.glide.from + (1 - this.glide.from) * p);
+      if (p >= 1) this.glide = null;
     }
 
-    // 2. Pre-cue incoming deck if approaching transition zone
-    const phraseDuration = this.calculatePhraseDuration(activeDeck.track.bpm);
-    const transitionTriggerTime = duration - phraseDuration;
-    const preCueTriggerTime = transitionTriggerTime - this.config.preCueLeadTimeSeconds;
+    this.fillStandby();
+    if (!this.standbyReady || this.holdAutoMix) return;
 
-    if (currentTrackTime >= preCueTriggerTime && this.state === 'PLAYING' && standbyDeck.track) {
-      this.prepareStandbyDeck();
-    }
-
-    // 3. Trigger transition when reaching the calculated downbeat boundary
-    if (currentTrackTime >= transitionTriggerTime && standbyDeck.track) {
-      this.triggerTransition();
-    }
+    const remaining = (deck.track.duration - audioEngine.getCurrentTime(this.activeDeckId)) / this.rate(this.activeDeckId);
+    const length = this.mixSeconds(this.activeDeckId);
+    if (remaining <= length + 0.2) this.beginMix(Math.max(0.1, Math.min(length, remaining)));
   }
 
-  /**
-   * Prepares and cues standby deck (tempo sync, beat alignment)
-   */
-  private prepareStandbyDeck() {
-    const activeDeck = this.activeDeckId === 'A' ? audioEngine.deckA : audioEngine.deckB;
-    const standbyDeck = this.standbyDeckId === 'A' ? audioEngine.deckA : audioEngine.deckB;
-
-    if (!activeDeck.track || !standbyDeck.track) return;
-
-    this.setState('CUEING');
-
-    // Tempo Sync: Pitch-preserving playback rate
-    if (this.config.syncTempo) {
-      const sync = this.calculateBpmSync(activeDeck.track.bpm, standbyDeck.track.bpm);
-      audioEngine.setPlaybackRate(this.standbyDeckId, sync.syncRate);
-    } else {
-      audioEngine.setPlaybackRate(this.standbyDeckId, 1.0);
-    }
-
-    // Reset EQ and filters on standby deck
-    audioEngine.setEq(this.standbyDeckId, 0, 0, 0);
-    audioEngine.setFilter(this.standbyDeckId, 0);
-    audioEngine.setVolume(this.standbyDeckId, 1.0);
+  private mixSeconds(deckId: DeckId): number {
+    const deck = audioEngine.getDeck(deckId);
+    if (this.config.transitionMode === 'CUT' || !deck.track) return 0.1;
+    const rate = this.rate(deckId);
+    const phrase = this.calculatePhraseDuration(deck.track.bpm * rate);
+    // Never spend more than about a third of a song mixing
+    return Math.max(4, Math.min(phrase, (deck.track.duration / rate) * 0.35));
   }
 
-  // ==========================================================================
-  // TRANSITION EXECUTION (WEB AUDIO API PRECISE SCHEDULING)
-  // ==========================================================================
-
-  /**
-   * Executes a seamless quantized crossfade transition from active deck to standby deck
-   */
+  /** Mix into the next track now */
   public triggerTransition() {
-    if (this.state === 'MIXING') return;
+    if (this.mix) return;
+    if (!this.running) {
+      this.emit('error', { code: 'DECK_NOT_READY', message: 'Start Automix first.' });
+      return;
+    }
+    this.fillStandby();
+    const deck = audioEngine.getDeck(this.activeDeckId);
+    if (!this.standbyReady || !deck.track) return;
+    if (!deck.isPlaying) audioEngine.play(this.activeDeckId);
+    const remaining = (deck.track.duration - audioEngine.getCurrentTime(this.activeDeckId)) / this.rate(this.activeDeckId);
+    this.beginMix(Math.max(0.1, Math.min(this.mixSeconds(this.activeDeckId), remaining)));
+  }
 
-    const ctx = this.getAudioContext();
-    const outgoingDeckId = this.activeDeckId;
-    const incomingDeckId = this.standbyDeckId;
+  private beginMix(duration: number) {
+    const from = this.activeDeckId;
+    const to = this.standbyDeckId;
+    const outgoing = audioEngine.getDeck(from);
+    const incoming = audioEngine.getDeck(to);
+    if (!outgoing.track || !incoming.track) return;
 
-    const outgoingDeck = outgoingDeckId === 'A' ? audioEngine.deckA : audioEngine.deckB;
-    const incomingDeck = incomingDeckId === 'A' ? audioEngine.deckA : audioEngine.deckB;
-
-    if (!outgoingDeck.track || !incomingDeck.track) {
-      this.emit('error', {
-        code: 'DECK_NOT_READY',
-        message: 'Cannot execute transition: one or both decks do not have an active track.',
-      });
+    let tempo = 1;
+    if (this.config.syncTempo && duration > 0.5) {
+      const sync = this.calculateBpmSync(outgoing.track.bpm * this.rate(from), incoming.track.bpm);
+      if (sync.isCompatible) tempo = sync.syncRate;
+    }
+    this.glide = null;
+    audioEngine.crossfaderCurve = this.config.crossfadeCurve;
+    audioEngine.setKeyLock(to, this.config.preservePitch);
+    audioEngine.setPlaybackRate(to, tempo);
+    audioEngine.setEq(to, 0, 0, this.config.autoEqBassSwap && this.config.transitionMode === 'SMOOTH' ? -20 : 0);
+    audioEngine.setFilter(to, 0);
+    this.setCrossfader(this.side(from));
+    audioEngine.play(to, 0);
+    if (!incoming.isPlaying) {
+      this.standbyReady = false;
       return;
     }
 
-    const currentTrackTime = audioEngine.getCurrentTime(outgoingDeckId);
-    const transitionPoint = this.calculateTransitionPoint(
-      currentTrackTime,
-      outgoingDeck.track.duration,
-      outgoingDeck.track.bpm
-    );
-
-    this.activeTransition = transitionPoint;
-    this.setState('MIXING');
-
-    // Start incoming deck synchronized to Web Audio API currentTime
-    if (!incomingDeck.isPlaying) {
-      audioEngine.play(incomingDeckId, 0);
-    }
-
-    const startTime = ctx.currentTime;
-    const duration = this.config.transitionMode === 'CUT' ? 0.05 : transitionPoint.durationSeconds;
-    const endTime = startTime + duration;
-
-    const transEvent: TransitionEvent = {
-      outgoingDeckId,
-      incomingDeckId,
-      outgoingTrack: outgoingDeck.track,
-      incomingTrack: incomingDeck.track,
+    const start = this.getAudioContext().currentTime;
+    this.mix = { start, duration, bassSwapped: false };
+    this.transitionEventData = {
+      outgoingDeckId: from,
+      incomingDeckId: to,
+      outgoingTrack: outgoing.track,
+      incomingTrack: incoming.track,
       transitionMode: this.config.transitionMode,
-      startTime,
+      startTime: start,
       duration,
-      phraseBars: transitionPoint.bars,
+      phraseBars: this.config.phraseLengthBars,
       curve: this.config.crossfadeCurve,
-      bpm: outgoingDeck.track.bpm,
+      bpm: outgoing.track.bpm,
     };
-    this.transitionEventData = transEvent;
+    this.setState('MIXING');
+    this.emit('transitionStart', this.transitionEventData);
 
-    this.emit('transitionStart', transEvent);
-
-    // Apply automated transition effect preset based on transitionMode
-    if (typeof audioEngine.applyTransitionPreset === 'function') {
+    if (typeof audioEngine.applyTransitionPreset === 'function' && duration > 0.5) {
       try {
-        if (this.config.transitionMode === 'SMOOTH') {
-          audioEngine.applyTransitionPreset('smoothFade', outgoingDeckId, duration);
-        } else if (this.config.transitionMode === 'CUT') {
-          audioEngine.applyTransitionPreset('dropIn', incomingDeckId, 0.2);
-        } else if (this.config.transitionMode === 'MASHUP') {
-          audioEngine.applyTransitionPreset('reverbTail', outgoingDeckId, duration);
-        } else if (this.config.transitionMode === 'ECHO') {
-          audioEngine.applyTransitionPreset('echoOut', outgoingDeckId, duration, { bpm: outgoingDeck.track.bpm });
-        }
+        if (this.config.transitionMode === 'SMOOTH') audioEngine.applyTransitionPreset('smoothFade', from, duration);
+        else if (this.config.transitionMode === 'MASHUP') audioEngine.applyTransitionPreset('reverbTail', from, duration);
+        else if (this.config.transitionMode === 'ECHO') audioEngine.applyTransitionPreset('echoOut', from, duration, { bpm: outgoing.track.bpm });
       } catch (e) {
         console.warn('[AutomixEngine] Failed to apply transition effect preset:', e);
       }
     }
-
-    // Apply Web Audio API Automation Curve
-    this.scheduleWebAudioCrossfade(outgoingDeckId, incomingDeckId, startTime, duration);
-
-    // Animation progress loop for UI listeners
-    const onFrame = () => {
-      const now = ctx.currentTime;
-      const rawProgress = (now - startTime) / duration;
-      const progress = Math.max(0, Math.min(1, rawProgress));
-
-      this.emit('transitionProgress', progress, transEvent);
-
-      // Auto EQ Bass Swap at 50% midpoint
-      if (this.config.autoEqBassSwap && this.config.transitionMode === 'SMOOTH') {
-        if (progress < 0.5) {
-          audioEngine.setEq(outgoingDeckId, 0, 0, 0);
-          audioEngine.setEq(incomingDeckId, 0, 0, -20); // cut bass on incoming
-        } else {
-          audioEngine.setEq(outgoingDeckId, 0, 0, -26); // cut bass on outgoing
-          audioEngine.setEq(incomingDeckId, 0, 0, 0);   // restore bass on incoming
-        }
-      }
-
-      if (now < endTime && this.state === 'MIXING') {
-        this.transitionProgressTimer = requestAnimationFrame(onFrame);
-      } else {
-        this.completeTransition();
-      }
-    };
-
-    this.transitionProgressTimer = requestAnimationFrame(onFrame);
   }
 
-  /**
-   * Schedules GainNode curves directly onto Web Audio audio graph
-   */
-  private scheduleWebAudioCrossfade(
-    outgoingDeckId: DeckId,
-    incomingDeckId: DeckId,
-    startTime: number,
-    duration: number
-  ) {
-    const outgoingFader = outgoingDeckId === 'A' ? audioEngine.deckA.faderGain : audioEngine.deckB.faderGain;
-    const incomingFader = incomingDeckId === 'A' ? audioEngine.deckA.faderGain : audioEngine.deckB.faderGain;
-
-    try {
-      outgoingFader.gain.cancelScheduledValues(0);
-      incomingFader.gain.cancelScheduledValues(0);
-
-      const initial = this.evaluateCrossfadeCurve(0, this.config.crossfadeCurve);
-      outgoingFader.gain.setValueAtTime(initial.gainA, startTime);
-      incomingFader.gain.setValueAtTime(initial.gainB, startTime);
-
-      // Multi-point piecewise linear ramp provides precise curve shape
-      // without locking the AudioParam with an un-cancellable curve event
-      const samplePoints = 32;
-      for (let i = 1; i <= samplePoints; i++) {
-        const progress = i / samplePoints;
-        const pointTime = startTime + progress * duration;
-        const { gainA, gainB } = this.evaluateCrossfadeCurve(progress, this.config.crossfadeCurve);
-        outgoingFader.gain.linearRampToValueAtTime(gainA, pointTime);
-        incomingFader.gain.linearRampToValueAtTime(gainB, pointTime);
-      }
-    } catch {
-      // Fallback linear ramp if curve fails
-      try {
-        outgoingFader.gain.cancelScheduledValues(0);
-        incomingFader.gain.cancelScheduledValues(0);
-        outgoingFader.gain.setValueAtTime(1.0, startTime);
-        incomingFader.gain.setValueAtTime(0.0, startTime);
-        outgoingFader.gain.linearRampToValueAtTime(0, startTime + duration);
-        incomingFader.gain.linearRampToValueAtTime(1, startTime + duration);
-      } catch {
-        // Safe fallback
-      }
+  private advanceMix() {
+    if (!this.mix || !this.transitionEventData) return;
+    const from = this.activeDeckId;
+    const to = this.standbyDeckId;
+    const outgoing = audioEngine.getDeck(from);
+    // The user paused a deck in the middle of a mix
+    if (!audioEngine.getDeck(to).isPlaying || (!outgoing.isPlaying && !outgoing.ended)) {
+      this.abortTransition();
+      return;
     }
+
+    const elapsed = this.getAudioContext().currentTime - this.mix.start;
+    const progress = outgoing.ended ? 1 : Math.max(0, Math.min(1, elapsed / this.mix.duration));
+    this.setCrossfader(this.side(from) + (this.side(to) - this.side(from)) * progress);
+    this.emit('transitionProgress', progress, this.transitionEventData);
+
+    if (!this.mix.bassSwapped && progress >= 0.5 && this.config.autoEqBassSwap && this.config.transitionMode === 'SMOOTH') {
+      audioEngine.setEq(from, 0, 0, -26);
+      audioEngine.setEq(to, 0, 0, 0);
+      this.mix.bassSwapped = true;
+    }
+    if (progress >= 1) this.finishMix();
   }
 
-  /**
-   * Finalizes transition, stops outgoing deck, swaps roles, and frees buffer memory
-   */
-  private completeTransition() {
-    const outgoingDeckId = this.activeDeckId;
-    const outgoingDeck = outgoingDeckId === 'A' ? audioEngine.deckA : audioEngine.deckB;
-    const finishedTrack = outgoingDeck.track;
+  private finishMix() {
+    const from = this.activeDeckId;
+    const to = this.standbyDeckId;
+    const event = this.transitionEventData;
 
-    // Stop outgoing deck
-    audioEngine.stop(outgoingDeckId);
-
-    // Reset outgoing deck fader and effects safely
-    const outgoingFader = outgoingDeckId === 'A' ? audioEngine.deckA.faderGain : audioEngine.deckB.faderGain;
-    const ctx = this.getAudioContext();
-    const now = ctx.currentTime;
-    try {
-      outgoingFader.gain.cancelScheduledValues(0);
-      outgoingFader.gain.setValueAtTime(1.0, now);
-    } catch {
-      outgoingFader.gain.value = 1.0;
-    }
-
-    // Reset EQ and Effects on finished deck
-    audioEngine.setEq(outgoingDeckId, 0, 0, 0);
-    audioEngine.resetEffects(outgoingDeckId);
-
-    // Swap deck roles: standby becomes active
-    this.swapDecks();
-    this.setState('PLAYING');
-
-    if (this.transitionEventData) {
-      this.emit('transitionEnd', this.transitionEventData);
-    }
-
-    this.activeTransition = null;
+    audioEngine.stop(from);
+    this.resetDecks();
+    this.activeDeckId = to;
+    this.standbyDeckId = from;
+    this.mix = null;
     this.transitionEventData = null;
-
-    // Memory Efficiency: Unload decoded audio buffers after playback
-    if (this.config.unloadBuffersAfterPlay && finishedTrack) {
-      this.unloadTrackMemory(finishedTrack, outgoingDeckId);
+    audioEngine.crossfaderCurve = 'logarithmic';
+    this.standbyReady = false;
+    this.holdAutoMix = false;
+    this.setCrossfader(this.side(to));
+    if (Math.abs(this.rate(to) - 1) > 0.001) {
+      this.glide = { deckId: to, from: this.rate(to), start: this.getAudioContext().currentTime };
     }
-
-    // Auto-load next track into new standby deck
-    if (this.playlistQueue.length > 0) {
-      this.autoLoadNextTrack();
-    }
-  }
-
-  /**
-   * Unloads decoded audio buffer to prevent memory leaks during extended sets
-   */
-  private unloadTrackMemory(track: Track, deckId: DeckId) {
-    const deck = deckId === 'A' ? audioEngine.deckA : audioEngine.deckB;
-    if (deck.source) {
-      try {
-        deck.source.stop();
-        deck.source.disconnect();
-      } catch {
-        // ignore
-      }
-      deck.source = null;
-    }
-    deck.track = null;
-
-    // Remove buffer reference from track object if it was a dynamically loaded audio file
-    if (track.source === 'local') {
-      track.audioBuffer = undefined;
-    }
-
-    this.emit('trackUnload', track.id);
-  }
-
-  /**
-   * Swaps Active and Standby Deck IDs
-   */
-  private swapDecks() {
-    const prevActive = this.activeDeckId;
-    this.activeDeckId = this.standbyDeckId;
-    this.standbyDeckId = prevActive;
-  }
-
-  /**
-   * Aborts an active transition and resets state
-   */
-  public abortTransition() {
-    if (this.state !== 'MIXING') return;
-
-    if (this.transitionProgressTimer) {
-      cancelAnimationFrame(this.transitionProgressTimer);
-      this.transitionProgressTimer = null;
-    }
-
-    // Stop incoming deck
-    audioEngine.stop(this.standbyDeckId);
-
-    // Reset faders safely
-    const ctx = this.getAudioContext();
-    const now = ctx.currentTime;
-    const gainA = this.activeDeckId === 'A' ? 1.0 : 0.0;
-    const gainB = this.activeDeckId === 'B' ? 1.0 : 0.0;
-    try {
-      audioEngine.deckA.faderGain.gain.cancelScheduledValues(0);
-      audioEngine.deckB.faderGain.gain.cancelScheduledValues(0);
-      audioEngine.deckA.faderGain.gain.setValueAtTime(gainA, now);
-      audioEngine.deckB.faderGain.gain.setValueAtTime(gainB, now);
-    } catch {
-      audioEngine.deckA.faderGain.gain.value = gainA;
-      audioEngine.deckB.faderGain.gain.value = gainB;
-    }
-    audioEngine.resetEffects('A');
-    audioEngine.resetEffects('B');
-
     this.setState('PLAYING');
-    this.activeTransition = null;
+    if (event) this.emit('transitionEnd', event);
+    this.fillStandby();
+  }
 
-    this.emit('error', {
-      code: 'TRANSITION_ABORTED',
-      message: 'Automix transition was aborted by user or system.',
-    });
+  private resetDecks() {
+    for (const id of ['A', 'B'] as DeckId[]) {
+      audioEngine.setEq(id, 0, 0, 0);
+      audioEngine.resetEffects(id);
+    }
+  }
+
+  private cancelMix() {
+    if (!this.mix) return;
+    const event = this.transitionEventData;
+    audioEngine.stop(this.standbyDeckId);
+    this.resetDecks();
+    this.mix = null;
+    this.transitionEventData = null;
+    audioEngine.crossfaderCurve = 'logarithmic';
+    this.setCrossfader(this.side(this.activeDeckId));
+    if (event) this.emit('transitionEnd', event);
+  }
+
+  /** Cancels the mix in progress and stays on the current song */
+  public abortTransition() {
+    if (!this.mix) return;
+    this.cancelMix();
+    this.holdAutoMix = true;
+    this.setState('PLAYING');
   }
 
   // ==========================================================================

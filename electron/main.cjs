@@ -14,6 +14,7 @@ function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      backgroundThrottling: false,
       autoplayPolicy: 'no-user-gesture-required'
     }
   });

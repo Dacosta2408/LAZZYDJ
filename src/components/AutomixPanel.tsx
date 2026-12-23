@@ -454,7 +454,7 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
               const genreScore = currentTrack && track.genre
                 ? scoreGenreCompatibility(currentTrack.genre, track.genre)
                 : null;
-              const genrePercent = genreScore !== null ? Math.round(genreScore * 100) : null;
+              const genrePercent = genreScore !== null ? Math.round(genreScore) : null;
               const energyVal = track.energy !== undefined ? Math.round(track.energy * 100) : null;
 
               const handleMove = (delta: number) => {

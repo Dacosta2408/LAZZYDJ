@@ -59,6 +59,37 @@ function createInitialDeckState(deckId: 'A' | 'B' | 'C' | 'D', key: string, came
   };
 }
 
+// Keeps what is on screen in step with what the audio engine is really doing
+function mirrorDeck(
+  prev: DeckState,
+  deckId: 'A' | 'B' | 'C' | 'D',
+  currentTime: number,
+  vuMeter: { left: number; right: number }
+): DeckState {
+  const live = audioEngine.getDeck(deckId);
+  if (!live) return prev;
+  const next = { ...prev, currentTime, vuMeter, isPlaying: live.isPlaying };
+  const track = live.track;
+  if (!track) return next;
+  const rate = live.playbackRate * live.timeStretchRatio;
+  next.bpm = track.bpm * rate;
+  next.tempoPitch = (rate - 1) * 100;
+  if (prev.track?.id === track.id) return next;
+  return {
+    ...next,
+    track,
+    duration: track.duration,
+    originalBpm: track.bpm,
+    key: track.key,
+    camelotKey: track.camelotKey,
+    originalKey: track.key,
+    cuePoint: 0,
+    hotCues: [null, null, null, null],
+    loopActive: false,
+    syncActive: false,
+  };
+}
+
 export default function App() {
   const [isEngineReady, setIsEngineReady] = useState(false);
   const [masterVolume, setMasterVolume] = useState(0.9);
@@ -119,7 +150,7 @@ export default function App() {
   const [automix, setAutomix] = useState<AutoMixConfig>({
     enabled: true,
     mode: 'both',
-    transitionStyle: 'stem_swap',
+    transitionStyle: 'smooth_blend',
     transitionBeats: 16,
     autoSyncTempo: true,
     autoSyncKey: true,
@@ -254,8 +285,6 @@ export default function App() {
   }, []);
 
   // Real-time animation loop: updates current playback times and VU meters for all 4 decks
-  const automixStartTimeRef = useRef<number | null>(null);
-
   useEffect(() => {
     let animId: number;
 
@@ -271,7 +300,7 @@ export default function App() {
             loopTime = prev.loopStart;
           }
         }
-        return { ...prev, currentTime: loopTime, vuMeter: vuA };
+        return mirrorDeck(prev, 'A', loopTime, vuA);
       });
 
       // 2. Deck B
@@ -285,7 +314,7 @@ export default function App() {
             loopTime = prev.loopStart;
           }
         }
-        return { ...prev, currentTime: loopTime, vuMeter: vuB };
+        return mirrorDeck(prev, 'B', loopTime, vuB);
       });
 
       // 3. Deck C
@@ -299,7 +328,7 @@ export default function App() {
             loopTime = prev.loopStart;
           }
         }
-        return { ...prev, currentTime: loopTime, vuMeter: vuC };
+        return mirrorDeck(prev, 'C', loopTime, vuC);
       });
 
       // 4. Deck D
@@ -313,78 +342,19 @@ export default function App() {
             loopTime = prev.loopStart;
           }
         }
-        return { ...prev, currentTime: loopTime, vuMeter: vuD };
+        return mirrorDeck(prev, 'D', loopTime, vuD);
       });
 
       // Master Stereo Output VU & Clipping Meter
       const masterMeter = audioEngine.getMasterVu();
       setMasterVu(masterMeter);
 
-      // Automix Transition Processing
-      if (automix.activeTransition) {
-        if (!automixStartTimeRef.current) {
-          automixStartTimeRef.current = performance.now();
-        }
-
-        const sourceBpm = automix.targetDeck === 'B' ? deckA.bpm : deckB.bpm;
-        const beatDurationMs = (60 / sourceBpm) * 1000;
-        const totalTransitionMs = automix.transitionBeats * beatDurationMs;
-        const elapsed = performance.now() - automixStartTimeRef.current;
-        const progress = Math.min(1, elapsed / totalTransitionMs);
-
-        setAutomix((prev) => ({ ...prev, transitionProgress: progress }));
-
-        // Crossfade interpolation
-        const startX = automix.targetDeck === 'B' ? -1 : 1;
-        const targetX = automix.targetDeck === 'B' ? 1 : -1;
-        const currentX = startX + (targetX - startX) * progress;
-        setCrossfader(currentX);
-
-        // Creative Stems Transition Handling
-        if (automix.transitionStyle === 'stem_swap') {
-          if (automix.targetDeck === 'B') {
-            if (progress >= 0.5) {
-              audioEngine.setStemLevels('A', { ...deckA.stems, bass: 0 });
-              audioEngine.setStemLevels('B', { ...deckB.stems, bass: 1.0 });
-            } else {
-              audioEngine.setStemLevels('B', { ...deckB.stems, drums: progress * 2 });
-            }
-          } else {
-            if (progress >= 0.5) {
-              audioEngine.setStemLevels('B', { ...deckB.stems, bass: 0 });
-              audioEngine.setStemLevels('A', { ...deckA.stems, bass: 1.0 });
-            } else {
-              audioEngine.setStemLevels('A', { ...deckA.stems, drums: progress * 2 });
-            }
-          }
-        }
-
-        // Finish Transition
-        if (progress >= 1.0) {
-          const outgoingDeckId = automix.targetDeck === 'B' ? 'A' : 'B';
-          audioEngine.pause(outgoingDeckId);
-          setDeckState(outgoingDeckId, (d) => ({ ...d, isPlaying: false }));
-
-          // Reset stem levels to normal
-          audioEngine.setStemLevels('A', deckA.stems);
-          audioEngine.setStemLevels('B', deckB.stems);
-
-          automixStartTimeRef.current = null;
-          setAutomix((prev) => ({
-            ...prev,
-            activeTransition: false,
-            transitionProgress: 0,
-            statusText: 'Phrase Mix Complete',
-          }));
-        }
-      }
-
       animId = requestAnimationFrame(tick);
     };
 
     animId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animId);
-  }, [automix, deckA.bpm, deckA.stems, deckB.bpm, deckB.stems, setDeckState]);
+  }, []);
 
   // Deck Controls Handlers (A, B, C, D)
   const handlePlayPause = useCallback((deckId: 'A' | 'B' | 'C' | 'D') => {
@@ -558,63 +528,73 @@ export default function App() {
     setDeckState(deckId, (d) => ({ ...d, gain: val }));
   }, [setDeckState]);
 
-  // Automix Trigger
-  const handleTriggerAutomix = useCallback(() => {
-    const target = crossfader <= 0 ? 'B' : 'A';
-    const source = target === 'B' ? 'A' : 'B';
-    const targetDeckState = target === 'B' ? deckB : deckA;
-    const sourceDeckState = target === 'B' ? deckA : deckB;
-
-    if (!targetDeckState.isPlaying) {
-      if (automix.autoSyncTempo) {
-        const rate = sourceDeckState.bpm / targetDeckState.originalBpm;
-        audioEngine.setPlaybackRate(target, rate);
-        setDeckState(target, (d) => ({ ...d, bpm: sourceDeckState.bpm }));
-      }
-      audioEngine.play(target);
-      setDeckState(target, (d) => ({ ...d, isPlaying: true }));
+  // Automix controls: everything goes through the single AutomixEngine
+  const startAutomixSession = useCallback(() => {
+    const engine = automixHook.engine;
+    if (engine.isRunning()) return true;
+    const playlist = playlists.find((p) => p.id === activePlaylistId) || playlists[0];
+    const candidates = (playlist?.tracks?.length ? playlist.tracks : tracks)
+      .filter((t) => t && t.audioBuffer && t.bpm > 0 && t.duration > 0);
+    if (candidates.length < 2) {
+      setAutomixNotice('Add at least 2 analyzed tracks to the playlist to start Automix.');
+      return false;
     }
+    setAutomixNotice(null);
+    const playing = deckA.isPlaying ? deckA.track : deckB.isPlaying ? deckB.track : null;
+    engine.setQueue(generateSmartRandomQueue(candidates, playing).filter((t) => t.id !== playing?.id));
+    automixHook.startAutomix();
+    return engine.isRunning();
+  }, [playlists, activePlaylistId, tracks, deckA.isPlaying, deckA.track, deckB.isPlaying, deckB.track, automixHook]);
 
-    automixStartTimeRef.current = performance.now();
-    setAutomix((prev) => ({
-      ...prev,
-      activeTransition: true,
-      targetDeck: target,
-      transitionProgress: 0,
-      statusText: `Transitioning to Deck ${target} via ${prev.transitionStyle}...`,
-    }));
-  }, [crossfader, deckA, deckB, automix.autoSyncTempo, setDeckState]);
+  const handleTriggerAutomix = useCallback(() => {
+    if (automixHook.engine.isRunning()) automixHook.triggerTransition();
+    else startAutomixSession();
+  }, [automixHook, startAutomixSession]);
 
   const handleCancelAutomix = useCallback(() => {
-    automixStartTimeRef.current = null;
-    setAutomix((prev) => ({
-      ...prev,
-      activeTransition: false,
-      transitionProgress: 0,
-      statusText: 'Transition Aborted',
-    }));
-  }, []);
-
-  // Explicit, Idempotent Stop Automix Action
-  const handleStopAutomix = useCallback(() => {
-    if (automix.activeTransition) {
-      handleCancelAutomix();
-    }
-    automixHook.stopAutomix();
     automixHook.abortTransition();
+  }, [automixHook]);
 
-    // Restore clean stem levels
-    audioEngine.setStemLevels('A', deckA.stems);
-    audioEngine.setStemLevels('B', deckB.stems);
+  const handleStopAutomix = useCallback(() => {
+    automixHook.stopAutomix();
+    setAutomixNotice(null);
+  }, [automixHook]);
 
+  // Switching view ends automix but leaves the current song playing
+  const handleLeaveAutomix = useCallback(() => {
+    automixHook.engine.stop(true);
+    setAutomixNotice(null);
+  }, [automixHook]);
+
+  const handleStopAndReturn = useCallback(() => {
+    handleStopAutomix();
+    setWorkspaceMode('two-deck');
+  }, [handleStopAutomix]);
+
+  useEffect(() => automixHook.engine.on('crossfader', setCrossfader), [automixHook.engine]);
+
+  useEffect(() => {
+    const transition = automixHook.activeTransition;
     setAutomix((prev) => ({
       ...prev,
-      activeTransition: false,
-      transitionProgress: 0,
-      statusText: 'Automix Stopped',
+      activeTransition: automixHook.state === 'MIXING',
+      transitionProgress: automixHook.transitionProgress,
+      targetDeck: transition?.incomingDeckId === 'A' ? 'A' : 'B',
+      statusText:
+        automixHook.state === 'IDLE' ? 'Automix Off'
+          : automixHook.state === 'MIXING' ? 'Mixing...'
+          : 'Automix On',
     }));
-    setAutomixNotice(null);
-  }, [automix.activeTransition, handleCancelAutomix, automixHook, deckA.stems, deckB.stems]);
+  }, [automixHook.state, automixHook.transitionProgress, automixHook.activeTransition]);
+
+  // Transition style chosen on screen drives the engine
+  const lastStyleRef = useRef(automix.transitionStyle);
+  useEffect(() => {
+    if (lastStyleRef.current === automix.transitionStyle) return;
+    lastStyleRef.current = automix.transitionStyle;
+    const modes = { smooth_blend: 'SMOOTH', eq_morph: 'CUT', stem_swap: 'MASHUP', filter_sweep: 'ECHO' } as const;
+    automixHook.updateConfig({ transitionMode: modes[automix.transitionStyle as keyof typeof modes] ?? 'SMOOTH' });
+  }, [automix.transitionStyle, automixHook]);
 
   // Library & File System Operations
   const handleLoadTrackToDeck = useCallback((deckId: 'A' | 'B' | 'C' | 'D', track: Track) => {
@@ -782,8 +762,9 @@ export default function App() {
   }, [automix.activeTransition, deckA.isPlaying, deckB.isPlaying, deckC.isPlaying, deckD.isPlaying, handleCancelAutomix, handlePlayPause]);
 
   const handleMiniResume = useCallback(() => {
-    handleTriggerAutomix();
-  }, [handleTriggerAutomix]);
+    if (automixHook.engine.isRunning() && !deckA.isPlaying && !deckB.isPlaying) automixHook.engine.resume();
+    else handleTriggerAutomix();
+  }, [automixHook, deckA.isPlaying, deckB.isPlaying, handleTriggerAutomix]);
 
   const handleMiniSkip = useCallback(() => {
     handleTriggerAutomix();
@@ -826,56 +807,17 @@ export default function App() {
       if (mode === 'two-deck') {
         setWorkspaceMode('two-deck');
         setAutomixNotice(null);
-        handleStopAutomix();
+        handleLeaveAutomix();
       } else if (mode === 'four-deck') {
         // True 4-Deck Workspace is now operational with full Decks C & D routing!
         setWorkspaceMode('four-deck');
         setAutomixNotice(null);
-        handleStopAutomix();
+        handleLeaveAutomix();
       } else if (mode === 'automix') {
-        const currentPlaylist = playlists.find((p) => p.id === activePlaylistId) || playlists[0];
-        const candidateTracks = (
-          currentPlaylist?.tracks?.length ? currentPlaylist.tracks : tracks
-        ).filter((t) => t && t.bpm > 0 && t.duration > 0);
-
-        if (candidateTracks.length < 2) {
-          setAutomixNotice('Add at least 2 analyzed tracks to the playlist to start Automix.');
-          return;
-        }
-
-        setAutomixNotice(null);
-        setWorkspaceMode('automix');
-
-        const activePlayingTrack = deckA.isPlaying
-          ? deckA.track
-          : deckB.isPlaying
-          ? deckB.track
-          : deckA.track;
-
-        const smartQueue = generateSmartRandomQueue(candidateTracks, activePlayingTrack);
-        automixHook.engine.setQueue(smartQueue);
-
-        if (!deckA.track && smartQueue.length > 0) {
-          handleLoadTrackToDeck('A', smartQueue[0]);
-        }
-        if (!deckB.track && smartQueue.length > 1) {
-          handleLoadTrackToDeck('B', smartQueue[1]);
-        }
-
-        automixHook.startAutomix();
-
-        if (!deckA.isPlaying && !deckB.isPlaying) {
-          audioEngine.play('A');
-          setDeckA((d) => ({ ...d, isPlaying: true }));
-        }
-
-        setAutomix((prev) => ({
-          ...prev,
-          statusText: 'Automix Active (Smart Order)',
-        }));
+        if (startAutomixSession()) setWorkspaceMode('automix');
       }
     },
-    [handleStopAutomix, playlists, activePlaylistId, tracks, deckA, deckB, automixHook, handleLoadTrackToDeck]
+    [handleLeaveAutomix, startAutomixSession]
   );
 
   // Global Automix keyboard shortcuts
@@ -984,12 +926,8 @@ export default function App() {
           workspaceMode={workspaceMode}
           onSelectWorkspaceMode={handleSelectWorkspaceMode}
           masterVu={masterVu}
-          isAutomixActive={
-            workspaceMode === 'automix' ||
-            automixHook.state === 'MIXING' ||
-            automixHook.state === 'PLAYING'
-          }
-          onStopAutomix={handleStopAutomix}
+          isAutomixActive={automixHook.state !== 'IDLE'}
+          onStopAutomix={handleStopAndReturn}
           onOpenMidiModal={() => setIsMidiModalOpen(true)}
           midiDeviceCount={midi.devices.length}
           isMidiConnected={midi.isEnabled}
@@ -1101,7 +1039,7 @@ export default function App() {
                   </div>
                 </div>
                 <button
-                  onClick={handleStopAutomix}
+                  onClick={handleStopAndReturn}
                   className="w-full py-1.5 bg-rose-950/80 hover:bg-rose-900 border border-rose-700 text-rose-200 text-xs font-bold rounded flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Square className="w-3.5 h-3.5 fill-current" />
@@ -1380,7 +1318,7 @@ export default function App() {
             onMiniPause={handleMiniPause}
             onMiniResume={handleMiniResume}
             onMiniSkip={handleMiniSkip}
-            onMiniStop={handleStopAutomix}
+            onMiniStop={handleStopAndReturn}
             onMiniTransitionModeChange={handleMiniTransitionModeChange}
             showAutomixControl={showMiniController}
             onToggleAutomixControl={() => setShowMiniController((prev) => !prev)}

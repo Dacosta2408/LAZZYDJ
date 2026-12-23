@@ -30,6 +30,7 @@ interface DeckAudioNodes {
   pauseOffset: number;
   playbackRate: number;
   isPlaying: boolean;
+  ended?: boolean; // true when the track played to its end
 
   // Time-Stretching & Key Lock
   timeStretchNode: TimeStretchNode;
@@ -78,6 +79,7 @@ class AudioEngine {
   public deckC!: DeckAudioNodes;
   public deckD!: DeckAudioNodes;
   private crossfaderPosition = 0; // -1 (Deck A) to +1 (Deck B)
+  public crossfaderCurve: 'linear' | 'logarithmic' | 'exponential' = 'logarithmic';
   private crossfaderAssignments: Record<'A' | 'B' | 'C' | 'D', 'A' | 'B' | 'THRU'> = {
     A: 'A',
     B: 'B',
@@ -373,6 +375,8 @@ class AudioEngine {
 
     deck.track = loadedTrack;
     deck.pauseOffset = 0;
+    deck.playbackRate = 1.0;
+    deck.ended = false;
 
     // Apply TimeStretch options
     if (options) {
@@ -441,7 +445,15 @@ class AudioEngine {
     const source = ctx.createBufferSource();
     source.buffer = deck.track.audioBuffer;
     source.playbackRate.value = effectiveRate;
-    source.loop = true; // seamlessly loop tracks
+    source.loop = false;
+    source.onended = () => {
+      // Ignore sources that were stopped or replaced on purpose
+      if (deck.source !== source) return;
+      deck.source = null;
+      deck.isPlaying = false;
+      deck.pauseOffset = 0;
+      deck.ended = true;
+    };
 
     // Connect source into TimeStretchNode:
     // Audio Graph: source -> timeStretch -> stem filters -> 3-Band EQ -> sweep filters -> deckGain -> faderGain -> analyser -> masterGain
@@ -452,6 +464,7 @@ class AudioEngine {
     deck.startTime = ctx.currentTime - (boundedPos / effectiveRate);
     deck.pauseOffset = boundedPos;
     deck.isPlaying = true;
+    deck.ended = false;
   }
 
   public pause(deckId: 'A' | 'B' | 'C' | 'D') {
@@ -521,7 +534,7 @@ class AudioEngine {
     }
     const effectiveRate = deck.playbackRate * deck.timeStretchRatio;
     const elapsed = (this.ctx.currentTime - deck.startTime) * effectiveRate;
-    return elapsed % (deck.track.duration || 1);
+    return Math.min(elapsed, deck.track.duration || 0);
   }
 
   // 3-Stem Separation Controls
@@ -611,8 +624,15 @@ class AudioEngine {
     // Normalized 0 (Deck A side) to 1 (Deck B side)
     const norm = (this.crossfaderPosition + 1) / 2;
     // Constant power formula: cos and sin of (norm * PI / 2)
-    const gainA = Math.cos(norm * 0.5 * Math.PI);
-    const gainB = Math.sin(norm * 0.5 * Math.PI);
+    let gainA = Math.cos(norm * 0.5 * Math.PI);
+    let gainB = Math.sin(norm * 0.5 * Math.PI);
+    if (this.crossfaderCurve === 'linear') {
+      gainA = 1 - norm;
+      gainB = norm;
+    } else if (this.crossfaderCurve === 'exponential') {
+      gainA = (1 - norm) ** 2;
+      gainB = norm ** 2;
+    }
 
     const t = this.ctx.currentTime;
     const deckIds: Array<'A' | 'B' | 'C' | 'D'> = ['A', 'B', 'C', 'D'];

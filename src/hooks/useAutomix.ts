@@ -12,7 +12,6 @@ import {
   AutomixConfig,
   TransitionEvent,
   AutomixError,
-  DEFAULT_AUTOMIX_CONFIG,
 } from '../audio/automixEngine';
 import { Track } from '../types';
 
@@ -67,7 +66,7 @@ export function useAutomix(
 
   const [state, setState] = useState<AutomixState>(engine.getState());
   const [config, setConfig] = useState<AutomixConfig>(() => ({
-    ...DEFAULT_AUTOMIX_CONFIG,
+    ...engine.getConfig(),
     ...initialConfig,
   }));
   const [queue, setQueue] = useState<Track[]>(() => engine.getQueue());

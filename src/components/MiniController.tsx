@@ -130,7 +130,7 @@ export const MiniController: React.FC<MiniControllerProps> = ({
     if (automixState.genreMatch !== undefined) return automixState.genreMatch;
     if (currentTrack?.genre && nextTrack?.genre) {
       const score = scoreGenreCompatibility(currentTrack.genre, nextTrack.genre);
-      return Math.round(score * 100);
+      return Math.round(score);
     }
     return 85;
   }, [automixState.genreMatch, currentTrack?.genre, nextTrack?.genre]);
