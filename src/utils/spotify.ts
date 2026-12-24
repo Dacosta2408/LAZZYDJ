@@ -123,6 +123,13 @@ export async function songs(listId: string): Promise<SpotifySong[]> {
   return found.filter((t) => t?.name).map(toSong);
 }
 
+/** Spotify gives at most 10 search results at a time */
+export async function search(query: string, offset = 0): Promise<{ songs: SpotifySong[]; more: boolean }> {
+  const data = await api(`/search?type=track&limit=10&offset=${offset}&q=${encodeURIComponent(query)}`);
+  const found = (data.tracks?.items ?? []).filter((t: any) => t?.name);
+  return { songs: found.map((t: any, i: number) => toSong(t, offset + i)), more: !!data.tracks?.next };
+}
+
 export async function artists(): Promise<{ followed: SpotifyArtist[]; top: SpotifyArtist[] }> {
   const followed: SpotifyArtist[] = [];
   let after = '';

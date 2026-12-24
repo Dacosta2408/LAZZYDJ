@@ -1,14 +1,14 @@
 // Your Spotify account inside the library: lists, likes, artists and remote control of the Spotify app
 import React, { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Heart, Image as ImageIcon, Pause, Play, Plus, Radio, RefreshCw, SkipBack, SkipForward, Upload } from 'lucide-react';
+import { ExternalLink, Heart, Image as ImageIcon, Pause, Play, Plus, Radio, RefreshCw, Search, SkipBack, SkipForward, Upload } from 'lucide-react';
 import { Playlist, Track } from '../../types';
 import * as sp from '../../utils/spotify';
 
 const GUIDE = 'https://developer.spotify.com/documentation/web-api/tutorials/getting-started';
-const TABS = [['playlists', 'Playlists'], ['liked', 'Liked'], ['top', 'Your top songs'], ['recent', 'Recently played'], ['artists', 'Artists']] as const;
+const TABS = [['playlists', 'Playlists'], ['liked', 'Liked'], ['top', 'Your top songs'], ['recent', 'Recently played'], ['artists', 'Artists'], ['search', 'Search'], ['crates', 'Crates']] as const;
 type Tab = (typeof TABS)[number][0];
 
-export function SpotifyPane({ tracks, crates, queue, onAddToAutomix, onMakeCrate }: { tracks: Track[]; crates: Playlist[]; queue: Track[]; onAddToAutomix?: (songs: Track[]) => void; onMakeCrate: (name: string, songs: Track[]) => void }) {
+export function SpotifyPane({ tracks, crates, queue, onAddToAutomix, onMakeCrate, onCreateCrate }: { tracks: Track[]; crates: Playlist[]; queue: Track[]; onAddToAutomix?: (songs: Track[]) => void; onMakeCrate: (name: string, songs: Track[]) => void; onCreateCrate: (name: string, songs: Track[]) => void }) {
   const [connected, setConnected] = useState(sp.isConnected);
   const [clientId, setId] = useState(sp.getClientId);
   const [tab, setTab] = useState<Tab>('playlists');
@@ -19,7 +19,12 @@ export function SpotifyPane({ tracks, crates, queue, onAddToAutomix, onMakeCrate
   const [mineSaved, setSavedUris] = useState<Set<string>>(new Set());
   const [now, setNow] = useState<sp.SpotifyNow | null>(null);
   const [devices, setDevices] = useState<sp.SpotifyDevice[]>([]);
-  const [crateId, setCrateId] = useState('');
+  const [query, setQuery] = useState('');
+  const [searched, setSearched] = useState('');
+  const [more, setMore] = useState(false);
+  const [crateName, setCrateName] = useState('');
+  const [filter, setFilter] = useState('');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const request = useRef(0); // only the latest list asked for is shown
@@ -49,6 +54,12 @@ export function SpotifyPane({ tracks, crates, queue, onAddToAutomix, onMakeCrate
     setTab(which);
     setOpen(list);
     setRows([]);
+    setMore(false);
+    if (which === 'crates') { setMessage(''); return; }
+    if (which === 'search') {
+      if (searched) find(searched); else setMessage('');
+      return;
+    }
     run('Reading from Spotify…', async () => {
       if (which === 'artists') {
         const found = await sp.artists();
@@ -64,6 +75,20 @@ export function SpotifyPane({ tracks, crates, queue, onAddToAutomix, onMakeCrate
         setRows(found);
         await markSaved(found.flatMap((s) => (s.uri ? [s.uri] : [])));
       }
+    });
+  };
+
+  /** A new search, or the next page of the same one when offset is above 0 */
+  const find = (text: string, offset = 0) => {
+    const mine = ++request.current;
+    setSearched(text);
+    run('Searching Spotify…', async () => {
+      const result = await sp.search(text, offset);
+      if (mine !== request.current) return;
+      setRows((current) => (offset ? [...current, ...result.songs] : result.songs));
+      setMore(result.more);
+      if (!offset && !result.songs.length) setMessage(`Nothing found for "${text}".`);
+      await markSaved(result.songs.flatMap((s) => (s.uri ? [s.uri] : [])));
     });
   };
 
@@ -105,9 +130,34 @@ export function SpotifyPane({ tracks, crates, queue, onAddToAutomix, onMakeCrate
     setMessage(sp.queueMessage(listName, result));
   };
 
-  const saveCrate = () => {
-    const crate = crates.find((c) => c.id === crateId);
-    if (!crate) return;
+  const queueCrate = (crate: Playlist) => {
+    const waiting = new Set(queue.map((t) => t.id));
+    const add = crate.tracks.filter((t) => !waiting.has(t.id));
+    if (add.length) onAddToAutomix?.(add);
+    setMessage(`Added ${add.length} of ${crate.tracks.length} songs from "${crate.name}" to Auto Mix.${add.length < crate.tracks.length ? ' The rest are already queued or on a deck.' : ''}`);
+  };
+
+  const createCrate = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = crateName.trim();
+    if (!name) return;
+    const songs = tracks.filter((t) => picked.has(t.id));
+    onCreateCrate(name, songs);
+    setCrateName('');
+    setPicked(new Set());
+    setMessage(`Crate "${name}" created with ${songs.length} songs.`);
+  };
+
+  const toggleSong = (id: string) => setPicked((current) => {
+    const next = new Set(current);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+
+  const wanted = filter.trim().toLowerCase();
+  const choices = wanted ? tracks.filter((t) => `${t.title} ${t.artist}`.toLowerCase().includes(wanted)) : tracks;
+
+  const saveCrate = (crate: Playlist) => {
     const songs = crate.tracks.slice(0, 200);
     run('Looking up your songs…', async () => {
       const added = await sp.makePlaylist(crate.name, songs, (done) => setBusy(`Looking up your songs… ${done} of ${songs.length}`));
@@ -118,7 +168,7 @@ export function SpotifyPane({ tracks, crates, queue, onAddToAutomix, onMakeCrate
 
   const found = rows.map((song) => ({ song, local: sp.findLocal(song, tracks) }));
   const mine: Track[] = Array.from(new Set<Track>(found.flatMap((f) => (f.local ? [f.local] : []))));
-  const listName = open?.name ?? TABS.find((t) => t[0] === tab)![1];
+  const listName = open?.name ?? (tab === 'search' ? searched : TABS.find((t) => t[0] === tab)![1]);
   const device = now?.device ?? devices.find((d) => d.active) ?? devices[0] ?? null;
 
   const artistRow = (a: sp.SpotifyArtist) => {
@@ -205,19 +255,47 @@ export function SpotifyPane({ tracks, crates, queue, onAddToAutomix, onMakeCrate
             </div>
           )}
           <div className="lib-pane-body">
-            {tab === 'playlists' && !open && (
-              <>
-                <p>Pick a playlist on the left, or save one of your crates to Spotify.</p>
-                <div className="lib-item">
-                  <span className="lib-item-name">
-                    <select id="spotify-crate" value={crateId} onChange={(e) => setCrateId(e.target.value)} aria-label="Crate to save">
-                      <option value="">Choose a crate</option>
-                      {crates.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.tracks.length})</option>)}
-                    </select>
-                  </span>
-                  <button type="button" className="lib-key lib-key--go" disabled={!crateId || !!busy} onClick={saveCrate}><Upload />Save as private playlist</button>
-                </div>
-              </>
+            {tab === 'playlists' && !open && <p>Pick a playlist on the left.</p>}
+            {tab === 'search' && (
+              <form className="lib-item" onSubmit={(e) => { e.preventDefault(); if (query.trim()) { setRows([]); setMore(false); find(query.trim()); } }}>
+                <input id="spotify-search" className="lib-item-name" placeholder="Song or artist on Spotify" aria-label="Search Spotify" value={query} onChange={(e) => setQuery(e.target.value)} />
+                <button type="submit" className="lib-key lib-key--go" disabled={!query.trim()}><Search />Search</button>
+              </form>
+            )}
+            {tab === 'crates' && (
+              <div className="lib-crates">
+                <section>
+                  <h4>New crate</h4>
+                  <form className="lib-item" onSubmit={createCrate}>
+                    <input id="spotify-crate-name" className="lib-item-name" placeholder="Crate name" aria-label="Crate name" value={crateName} onChange={(e) => setCrateName(e.target.value)} />
+                    <button type="submit" className="lib-key lib-key--go" disabled={!crateName.trim()}><Plus />Create{picked.size ? ` with ${picked.size}` : ''}</button>
+                  </form>
+                  <div className="lib-item">
+                    <input className="lib-item-name" placeholder="Filter your songs" aria-label="Filter your songs" value={filter} onChange={(e) => setFilter(e.target.value)} />
+                  </div>
+                  <div className="lib-choices">
+                    {choices.slice(0, 200).map((t) => (
+                      <label key={t.id} className="lib-item">
+                        <input type="checkbox" checked={picked.has(t.id)} onChange={() => toggleSong(t.id)} />
+                        <span className="lib-item-name">{t.title}<em>{t.artist}</em></span>
+                      </label>
+                    ))}
+                    {choices.length > 200 && <p className="lib-muted">Type in the filter to find more songs.</p>}
+                    {!choices.length && <p className="lib-muted">No songs match.</p>}
+                  </div>
+                </section>
+                <section>
+                  <h4>Your crates ({crates.length})</h4>
+                  {crates.map((c) => (
+                    <div key={c.id} className="lib-item">
+                      <span className="lib-item-name">{c.name}<em>{c.tracks.length} songs</em></span>
+                      {onAddToAutomix && <button type="button" className="lib-key" disabled={!c.tracks.length} onClick={() => queueCrate(c)} title="Add to Auto Mix" aria-label={`Add ${c.name} to Auto Mix`}><Radio />Auto Mix</button>}
+                      <button type="button" className="lib-key" disabled={!c.tracks.length || !!busy} onClick={() => saveCrate(c)} title="Save as a private Spotify playlist" aria-label={`Save ${c.name} to Spotify`}><Upload />Save to Spotify</button>
+                    </div>
+                  ))}
+                  {!crates.length && <p className="lib-muted">No crates yet. Make one on the left.</p>}
+                </section>
+              </div>
             )}
             {tab === 'artists' && people && (
               <>
@@ -250,6 +328,7 @@ export function SpotifyPane({ tracks, crates, queue, onAddToAutomix, onMakeCrate
                 {song.url && <button type="button" className="lib-key" onClick={() => sp.openLink(song.url!)} title="Open in Spotify" aria-label={`Open ${song.title} in Spotify`}><ExternalLink /></button>}
               </div>
             ))}
+            {tab === 'search' && more && <button type="button" className="lib-key" disabled={!!busy} onClick={() => find(searched, rows.length)}>Show more</button>}
           </div>
         </div>
       )}

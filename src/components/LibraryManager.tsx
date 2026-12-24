@@ -1077,6 +1077,8 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                 if (v === 'prepare') setActiveUtilityPanel('prepare');
                 if (v === 'history') setActiveUtilityPanel('history');
                 if (v === 'djfx' || v === 'spotify') setActiveUtilityPanel('none');
+                // Spotify needs the room, so it opens in the full library
+                if (v === 'spotify' && !isLibraryMaximized) onToggleLibraryMaximize?.();
               }}
               djDeck={djDeck}
               onDjDeck={setDjDeck}
@@ -1115,7 +1117,8 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
             tracks={tracks}
             queue={automixState?.isActive ? [...automixQueue, ...tracks.filter((t) => t.id === deckATrackId || t.id === deckBTrackId)] : automixQueue}
             onAddToAutomix={onEnqueueAutomix && ((songs) => songs.forEach(onEnqueueAutomix))}
-            crates={playlists.filter((p) => p.isCustom && p.iconType !== 'folder' && p.tracks.length > 0)}
+            crates={playlists.filter((p) => p.isCustom && p.iconType !== 'folder')}
+            onCreateCrate={(name, songs) => onCreatePlaylist(name, undefined, { tracks: songs })}
             onMakeCrate={(name, songs) => {
               onCreatePlaylist(name, undefined, { tracks: songs });
               setActiveView('crates');

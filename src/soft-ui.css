@@ -316,6 +316,19 @@ input.lib-item-name, form.lib-item-name input { background: #0e1422; border-radi
 .lib-note { flex: none; padding: 0 16px 2px; font-size: 11px; color: #8391aa; }
 .lib-note.is-msg { color: #67e8f9; }
 .lib-key.is-liked svg { fill: #4ade80; color: #4ade80; }
+/* Spotify: roomier rows with a divider under each one */
+#spotify-pane { font-size: 13px; }
+#spotify-pane .lib-lists { flex: 0 0 290px; gap: 0; border-right: 1px solid rgba(130, 155, 205, 0.28); }
+#spotify-pane .lib-lists .lt-row { min-height: 44px; padding: 4px 10px; border-radius: 8px; border-bottom: 1px solid rgba(130, 155, 205, 0.22); font-size: 13px; }
+#spotify-pane .lib-lists .lt-count { font-size: 11px; }
+#spotify-pane .lib-pane-body:not(.lib-lists) > .lib-item, #spotify-pane .lib-crates .lib-item { min-height: 42px; }
+#spotify-pane .lib-pane-body:not(.lib-lists) > div.lib-item, #spotify-pane .lib-crates .lib-item:not(form) { background: none; box-shadow: none; border-radius: 0; border-bottom: 1px solid rgba(130, 155, 205, 0.22); }
+#spotify-pane .lib-item em { font-size: 12px; }
+.lib-crates { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+.lib-crates section { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lib-crates section + section { border-left: 1px solid rgba(130, 155, 205, 0.28); padding-left: 14px; }
+.lib-choices { display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; scrollbar-width: none; }
+.lib-choices .lib-item { flex: none; cursor: pointer; }
 
 .cc-pages { display: flex; align-items: center; }
 .cc-pages button { flex: 1; font-size: 14px; }
