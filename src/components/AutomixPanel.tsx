@@ -11,7 +11,7 @@ import { SpectrumBars } from './SpectrumBars';
 import { SpotifyPicker } from './SpotifyPicker';
 import { SPOTIFY_ENABLED } from '../features';
 import { useAutomix } from '../hooks/useAutomix';
-import { updateSettings, useSettings } from '../utils/settings';
+import { getSettings, Settings, updateSettings, useSettings } from '../utils/settings';
 import { FX_LIST, FxName } from '../audio/fxRack';
 import { scoreGenreCompatibility } from '../utils/genreAnalysis';
 import { evaluateHarmonicMix } from '../audio/analyzer';
@@ -80,17 +80,18 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
 
   const [showConfig, setShowConfig] = useState(false);
   const [showSpotify, setShowSpotify] = useState(false);
-  const { autoEffects, automix: savedMix } = useSettings();
+  const { autoEffects } = useSettings();
+  // Every mix choice is remembered for the next time the app is opened
+  const change = (mix: Settings['automix']) => {
+    updateConfig(mix);
+    updateSettings({ automix: { ...getSettings().automix, ...mix } });
+  };
   const stems = useStems();
   const stemNote = (id?: string) => {
     if (config.stemMix === 'OFF' || !id) return '';
     if (stems.saved[id]) return 'stems ready';
     if (stems.queue[0] === id) return stems.stage === 'download' ? 'downloading stem model' : stems.stage === 'separate' ? `preparing stems ${Math.round(stems.progress * 100)}%` : 'starting stems';
     return stems.queue.includes(id) ? 'stems waiting' : 'no stems yet';
-  };
-  const chooseStemMix = (stemMix: StemMixChoice) => {
-    updateConfig({ stemMix });
-    updateSettings({ automix: { ...savedMix, stemMix } });
   };
   const [order, setOrderState] = useState(lastOrder);
   const setOrder = (next: typeof lastOrder) => { lastOrder = next; setOrderState(next); };
@@ -149,7 +150,7 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
         <div className="am-group" role="group" aria-label="Stem mixing">
           <span>STEM MIXING</span>
           {STEM_CHOICES.map((c) => (
-            <button key={c.value} type="button" data-stemmix={c.value} title={c.hint} aria-pressed={config.stemMix === c.value} onClick={() => chooseStemMix(c.value)} className={`dk-btn ${config.stemMix === c.value ? 'dk-on' : ''}`}>{c.label}</button>
+            <button key={c.value} type="button" data-stemmix={c.value} title={c.hint} aria-pressed={config.stemMix === c.value} onClick={() => change({ stemMix: c.value })} className={`dk-btn ${config.stemMix === c.value ? 'dk-on' : ''}`}>{c.label}</button>
           ))}
         </div>
         {config.stemMix !== 'OFF' && running && !mixing && !paused && (
@@ -159,17 +160,17 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
       {showConfig && (
         <div className="am-pop">
           <label>Fade shape
-            <select value={config.crossfadeCurve} onChange={(e) => updateConfig({ crossfadeCurve: e.target.value as any })}>
+            <select value={config.crossfadeCurve} onChange={(e) => change({ crossfadeCurve: e.target.value as any })}>
               <option value="logarithmic">Even loudness (recommended)</option>
               <option value="linear">Straight</option>
               <option value="exponential">Sharp</option>
             </select>
           </label>
-          <label><input type="checkbox" checked={config.syncTempo} onChange={(e) => updateConfig({ syncTempo: e.target.checked })} />Match tempo</label>
-          <label><input type="checkbox" checked={config.preservePitch} onChange={(e) => updateConfig({ preservePitch: e.target.checked })} />Key lock</label>
-          <label><input type="checkbox" checked={config.autoEqBassSwap} onChange={(e) => updateConfig({ autoEqBassSwap: e.target.checked })} />Swap bass halfway</label>
-          <label><input type="checkbox" checked={config.harmonicMixing} onChange={(e) => updateConfig({ harmonicMixing: e.target.checked })} />Prefer matching keys</label>
-          <label><input type="checkbox" checked={config.autoKeyMatch} onChange={(e) => updateConfig({ autoKeyMatch: e.target.checked })} />Auto key match</label>
+          <label><input type="checkbox" checked={config.syncTempo} onChange={(e) => change({ syncTempo: e.target.checked })} />Match tempo</label>
+          <label><input type="checkbox" checked={config.preservePitch} onChange={(e) => change({ preservePitch: e.target.checked })} />Key lock</label>
+          <label><input type="checkbox" checked={config.autoEqBassSwap} onChange={(e) => change({ autoEqBassSwap: e.target.checked })} />Swap bass halfway</label>
+          <label><input type="checkbox" checked={config.harmonicMixing} onChange={(e) => change({ harmonicMixing: e.target.checked })} />Prefer matching keys</label>
+          <label title={config.preservePitch ? 'Moves the next song up to two semitones when the keys clash' : 'Needs Key lock'} style={{ opacity: config.preservePitch ? 1 : 0.45 }}><input type="checkbox" disabled={!config.preservePitch} checked={config.preservePitch && config.autoKeyMatch} onChange={(e) => change({ autoKeyMatch: e.target.checked })} />Auto key match</label>
           <button id="btn-auto-effects" className={`dk-btn ${autoEffects ? 'dk-on' : ''}`} style={{ height: 30, padding: '0 12px' }} onClick={() => updateSettings({ autoEffects: !autoEffects })} aria-pressed={autoEffects} title="Adds a random effect during each Smooth, Mashup or Echo mix"><Wand2 />AUTO EFFECTS: {autoEffects ? 'ON' : 'OFF'}</button>
         </div>
       )}
@@ -188,12 +189,12 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
         )}
         <div className="am-group" role="group" aria-label="Mix style">
           {(['SMOOTH', 'CUT', 'MASHUP', 'ECHO'] as const).map((m) => (
-            <button key={m} onClick={() => updateConfig({ transitionMode: m })} className={`dk-btn ${config.transitionMode === m ? 'dk-on' : ''}`}>{m}</button>
+            <button key={m} onClick={() => change({ transitionMode: m })} className={`dk-btn ${config.transitionMode === m ? 'dk-on' : ''}`}>{m}</button>
           ))}
         </div>
         <div className="am-group" role="group" aria-label="Mix length">
           {[16, 32, 64].map((bars) => (
-            <button key={bars} onClick={() => updateConfig({ phraseLengthBars: bars })} className={`dk-btn ${config.phraseLengthBars === bars ? 'dk-on' : ''}`}>{bars} BARS</button>
+            <button key={bars} onClick={() => change({ phraseLengthBars: bars })} className={`dk-btn ${config.phraseLengthBars === bars ? 'dk-on' : ''}`}>{bars} BARS</button>
           ))}
         </div>
         <button onClick={() => enqueue(availableTracks)} disabled={availableTracks.length === 0} className="dk-btn" title="Put every song in the queue">ADD ALL</button>

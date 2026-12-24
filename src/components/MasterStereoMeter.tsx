@@ -197,7 +197,7 @@ export const MasterStereoMeter: React.FC<MasterStereoMeterProps> = ({
           step="0.01"
           value={masterVolume}
           onChange={(e) => onMasterVolumeChange(parseFloat(e.target.value))}
-          className="w-16 h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+          className="tb-volume"
           title={`Master Volume: ${Math.round(masterVolume * 100)}%`}
           aria-label="Master Output Volume"
           aria-valuemin={0}

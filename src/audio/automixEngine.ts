@@ -347,6 +347,11 @@ export class AutomixEngine {
     if (newConfig.stemMix && newConfig.stemMix !== this.config.stemMix) this.stemsAsked.clear();
     this.config = { ...this.config, ...newConfig };
     if (harmonicTurnedOn) this.orderQueueByKey();
+    if (this.mix && newConfig.crossfadeCurve) audioEngine.crossfaderCurve = newConfig.crossfadeCurve;
+    if (this.mix && newConfig.autoEqBassSwap === false) {
+      audioEngine.setEq('A', 0, 0, 0);
+      audioEngine.setEq('B', 0, 0, 0);
+    }
   }
 
   // ==========================================================================
@@ -375,7 +380,12 @@ export class AutomixEngine {
    * Enqueues one or multiple tracks to the end of the automix playlist
    */
   public enqueue(tracks: Track | Track[]) {
-    const toAdd = Array.isArray(tracks) ? tracks : [tracks];
+    let toAdd = Array.isArray(tracks) ? tracks : [tracks];
+    // New songs are arranged by key; songs already in the queue keep their places
+    if (this.config.harmonicMixing) {
+      const last = this.playlistQueue[this.playlistQueue.length - 1] ?? audioEngine.getDeck(this.activeDeckId)?.track;
+      toAdd = this.orderByKey(toAdd, last?.camelotKey);
+    }
     this.playlistQueue.push(...toAdd);
     this.remember(toAdd);
     this.emit('queueUpdate', this.getQueue());
@@ -605,17 +615,21 @@ export class AutomixEngine {
   // ==========================================================================
 
   private orderQueueByKey() {
-    const left = [...this.playlistQueue];
+    this.playlistQueue = this.orderByKey(this.playlistQueue, audioEngine.getDeck(this.activeDeckId)?.track?.camelotKey);
+    this.emit('queueUpdate', this.getQueue());
+  }
+
+  /** Each song is followed by one in a matching key where there is one */
+  private orderByKey(tracks: Track[], key?: string) {
+    const left = [...tracks];
     const ordered: Track[] = [];
-    let key = audioEngine.getDeck(this.activeDeckId)?.track?.camelotKey;
     while (left.length) {
       const match = left.findIndex((t) => key && t.camelotKey && this.isHarmonicallyCompatible(key, t.camelotKey));
       const [next] = left.splice(Math.max(0, match), 1);
       ordered.push(next);
       key = next.camelotKey;
     }
-    this.playlistQueue = ordered;
-    this.emit('queueUpdate', this.getQueue());
+    return ordered;
   }
 
   /** Keeps every track seen this session so the set can repeat when the queue runs out */
@@ -634,6 +648,7 @@ export class AutomixEngine {
       const from = atEnd === 'library' && this.library.length ? this.library : this.pool;
       this.playlistQueue = from.filter((t) => !onDeck.includes(t.id));
       this.shuffleQueue();
+      if (this.config.harmonicMixing) this.orderQueueByKey();
     }
     let next = this.playlistQueue.shift();
     while (next && !canLoadAudio(next) && typeof window !== 'undefined') {
@@ -1057,7 +1072,7 @@ export class AutomixEngine {
       audioEngine.setStemMix(from, levels.out);
       audioEngine.setStemMix(to, levels.in);
     }
-    audioEngine.setEq(to, 0, 0, !stems && this.config.autoEqBassSwap && this.config.transitionMode === 'SMOOTH' ? -20 : 0);
+    audioEngine.setEq(to, 0, 0, !stems && this.config.autoEqBassSwap && this.config.transitionMode !== 'CUT' ? -20 : 0);
     audioEngine.setFilter(to, 0);
     this.setCrossfader(this.side(from));
     audioEngine.play(to, startAt);
@@ -1122,7 +1137,7 @@ export class AutomixEngine {
     }
     this.emit('transitionProgress', progress, this.transitionEventData);
 
-    if (!this.mix.stems && !this.mix.bassSwapped && progress >= 0.5 && this.config.autoEqBassSwap && this.config.transitionMode === 'SMOOTH') {
+    if (!this.mix.stems && !this.mix.bassSwapped && progress >= 0.5 && this.config.autoEqBassSwap && this.config.transitionMode !== 'CUT') {
       audioEngine.setEq(from, 0, 0, -26);
       audioEngine.setEq(to, 0, 0, 0);
       this.mix.bassSwapped = true;

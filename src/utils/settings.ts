@@ -15,7 +15,7 @@ export interface Settings {
   autoGain: boolean; // play every song about as loud
   queueEnd: 'repeat' | 'library' | 'stop'; // what Auto Mix does after the last song in its list
   previewOutputId: string; // sound output for song previews; '' plays them with the mix
-  automix: Partial<Pick<AutomixConfig, 'transitionMode' | 'phraseLengthBars' | 'syncTempo' | 'harmonicMixing' | 'autoEqBassSwap' | 'stemMix'>>;
+  automix: Partial<Pick<AutomixConfig, 'transitionMode' | 'phraseLengthBars' | 'syncTempo' | 'harmonicMixing' | 'autoEqBassSwap' | 'stemMix' | 'crossfadeCurve' | 'preservePitch' | 'autoKeyMatch'>>;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
