@@ -3,7 +3,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { audioEngine } from '../audio/audioEngine';
 import { gridFor } from '../audio/beatGrid';
 import { AutoMixConfig, DeckState } from '../types';
-import { DECK_COLOR, DECK_NUMBER, drawWave, levelBetween, peaksFor, setWaveStyle, useAnimatedCanvas, useWaveStyle, waveStep } from './waveform';
+import { DECK_COLOR, DECK_NUMBER, drawWave, levelBetween, peaksFor, setWaveStyle, useAnimatedCanvas, useWaveStyle, WAVE_STYLES, waveStep } from './waveform';
 
 interface WaveformDisplayProps {
   decks: DeckState[];
@@ -13,8 +13,10 @@ interface WaveformDisplayProps {
 }
 
 const SECONDS_SHOWN = 12;
+// The play line sits left of center, so more of what is coming up is on screen
+const PLAYHEAD = 0.3;
 
-const Lane: React.FC<{ deck: DeckState; height: number }> = ({ deck, height }) => {
+const Lane: React.FC<{ deck: DeckState }> = ({ deck }) => {
   const id = deck.deckId;
   const canvasRef = useAnimatedCanvas((ctx, width, h) => {
     const live = audioEngine.getDeck(id);
@@ -24,8 +26,8 @@ const Lane: React.FC<{ deck: DeckState; height: number }> = ({ deck, height }) =
     const rate = live.playbackRate * live.timeStretchRatio;
     const perSecond = width / SECONDS_SHOWN;
     const peaks = peaksFor(track.audioBuffer);
-    const timeAt = (x: number) => now + ((x - width / 2) / perSecond) * rate;
-    const xAt = (t: number) => width / 2 + ((t - now) / rate) * perSecond;
+    const timeAt = (x: number) => now + ((x - width * PLAYHEAD) / perSecond) * rate;
+    const xAt = (t: number) => width * PLAYHEAD + ((t - now) / rate) * perSecond;
 
     if (live.loop) {
       ctx.fillStyle = 'rgba(74, 222, 128, 0.2)';
@@ -38,7 +40,7 @@ const Lane: React.FC<{ deck: DeckState; height: number }> = ({ deck, height }) =
       const amp = levelBetween(peaks, i * span, (i + 1) * span);
       if (amp) bars.push([xAt(i * span), amp]);
     }
-    drawWave(ctx, bars, { center: h / 2, size: h - 2, from: 0, to: width });
+    drawWave(ctx, bars, { center: h / 2, size: h - 2, from: Math.max(0, xAt(0)), to: Math.max(0, Math.min(width, xAt(track.duration))) });
     // A short mark at the start of every bar of music
     const grid = gridFor(track);
     const bar = (60 / grid.bpm) * 4;
@@ -52,7 +54,7 @@ const Lane: React.FC<{ deck: DeckState; height: number }> = ({ deck, height }) =
       ctx.fillRect(xAt(cue.time) - 1, 0, 2, h);
     });
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(width / 2 - 1, 0, 2, h);
+    ctx.fillRect(width * PLAYHEAD - 1, 0, 2, h);
   });
 
   // Drag to move through the song, or click a spot to jump there
@@ -66,7 +68,7 @@ const Lane: React.FC<{ deck: DeckState; height: number }> = ({ deck, height }) =
   };
 
   return (
-    <div className="wf-lane" style={{ height, '--dk': DECK_COLOR[id] } as React.CSSProperties}>
+    <div className="wf-lane" style={{ '--dk': DECK_COLOR[id] } as React.CSSProperties}>
       <span className="wf-number">{DECK_NUMBER[id]}</span>
       <canvas
         id={`running-waveform-${id.toLowerCase()}`}
@@ -85,7 +87,7 @@ const Lane: React.FC<{ deck: DeckState; height: number }> = ({ deck, height }) =
         onPointerUp={(e) => {
           if (drag.current && !drag.current.moved) {
             const r = e.currentTarget.getBoundingClientRect();
-            move((e.clientX - r.left - r.width / 2) * secondsPerPixel(e.currentTarget));
+            move((e.clientX - r.left - r.width * PLAYHEAD) * secondsPerPixel(e.currentTarget));
           }
           drag.current = null;
         }}
@@ -97,17 +99,18 @@ const Lane: React.FC<{ deck: DeckState; height: number }> = ({ deck, height }) =
 
 export const WaveformDisplay: React.FC<WaveformDisplayProps> = ({ decks, automix, isVisible = true, onToggleVisible }) => {
   const style = useWaveStyle();
-  const nextStyle = () => setWaveStyle(style === 'glow' ? 'spikes' : 'glow');
+  const current = WAVE_STYLES.findIndex(([name]) => name === style);
+  const nextStyle = () => setWaveStyle(WAVE_STYLES[(current + 1) % WAVE_STYLES.length][0]);
 
   return (
   <div id="master-waveform-container" className={`wf ${isVisible ? '' : 'wf--hidden'}`}>
-    {isVisible && decks.map((deck) => <Lane key={deck.deckId} deck={deck} height={decks.length > 2 ? 28 : 44} />)}
+    {isVisible && decks.map((deck) => <Lane key={deck.deckId} deck={deck} />)}
     {isVisible && automix.activeTransition && (
       <div className="wf-banner">AUTOMIX: mixing, {Math.round((1 - automix.transitionProgress) * automix.transitionBeats)} beats left</div>
     )}
     <div className="wf-tools">
-      <button id="btn-wave-style" className="dk-btn wf-toggle" onClick={nextStyle} title="Switch between the two waveform looks">
-        <span>STYLE: {style === 'glow' ? 'GLOW' : 'SPIKES'}</span>
+      <button id="btn-wave-style" className="dk-btn wf-toggle" onClick={nextStyle} title="Switch waveform look">
+        <span>STYLE: {WAVE_STYLES[current][1].toUpperCase()}</span>
       </button>
     {onToggleVisible && (
       <button id={isVisible ? 'btn-toggle-waveforms-hide' : 'btn-toggle-waveforms-show'} className="dk-btn wf-toggle" onClick={onToggleVisible} title={isVisible ? 'Hide the top waveforms' : 'Show the top waveforms'}>

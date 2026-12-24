@@ -4,7 +4,7 @@ import { X } from 'lucide-react';
 import { audioEngine } from '../audio/audioEngine';
 import type { AutomixConfig } from '../audio/automixEngine';
 import { DEFAULT_SETTINGS, Settings, updateSettings, useSettings } from '../utils/settings';
-import { setWaveStyle, useWaveStyle } from './waveform';
+import { setWaveStyle, useWaveStyle, WAVE_STYLES } from './waveform';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -105,7 +105,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, a
             <Choice label="Swap bass halfway" value={automixConfig.autoEqBassSwap} options={ON_OFF} onChange={(autoEqBassSwap) => onAutomixChange({ autoEqBassSwap })} />
 
             <h3>Screen and window</h3>
-            <Choice label="Waveform style" value={waveStyle} options={[['glow', 'Glow'], ['spikes', 'Spikes']]} onChange={setWaveStyle} />
+            <Choice label="Waveform style" value={waveStyle} options={WAVE_STYLES} onChange={setWaveStyle} />
             <Choice label="Top waveforms" value={settings.showWaveforms} options={[[true, 'Show'], [false, 'Hide']]} onChange={(showWaveforms) => updateSettings({ showWaveforms })} />
             <Choice label="Ask before closing while playing" value={settings.askBeforeClose} options={ON_OFF} onChange={(askBeforeClose) => updateSettings({ askBeforeClose })} />
           </section>

@@ -177,7 +177,7 @@ export const WorkspaceResizeHandle: React.FC<WorkspaceResizeHandleProps> = ({
       <div className="flex items-center gap-2">
         <Database className="w-3.5 h-3.5 text-cyan-400" />
         <span className="text-[11px] font-bold tracking-wider text-slate-300 uppercase font-mono flex items-center gap-2">
-          <span>SERATO DJ LIBRARY</span>
+          <span>LAZZYDJ LIBRARY</span>
           {typeof trackCount === 'number' && (
             <span className="px-1.5 py-0.2 rounded bg-slate-800 text-cyan-300 text-[10px] font-bold border border-slate-700">
               {trackCount} Tracks

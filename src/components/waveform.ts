@@ -7,15 +7,17 @@ export const DECK_COLOR: Record<DeckId, string> = { A: '#a855f7', B: '#3b82f6', 
 export const DECK_NUMBER: Record<DeckId, number> = { A: 1, B: 2, C: 3, D: 4 };
 
 /** The two waveform looks: glowing bars, or thin mirrored spikes */
-export type WaveStyle = 'glow' | 'spikes';
+export type WaveStyle = 'glow' | 'spikes' | 'bars';
+export const WAVE_STYLES: Array<[WaveStyle, string]> = [['glow', 'Glow'], ['spikes', 'Spikes'], ['bars', 'Bars']];
 
 const PALETTES: Record<WaveStyle, string[]> = {
   glow: ['#ffe600', '#ff9a3c', '#ff5fa2', '#ff2bd6', '#b04cff', '#6f8bff', '#22d3ee'],
   spikes: ['#5b12d6', '#3326ee', '#0b6ef3', '#08b4f0', '#19d3e0', '#c9503a', '#f01818'],
+  bars: ['#ff6a1a', '#ffb02e', '#f5f53b', '#e8897a', '#e03bd0', '#9a2be0', '#3a55d8', '#1368b8', '#6b3f78', '#d0202a'],
 };
 
 const STYLE_KEY = 'lazzydj.waveStyle';
-let waveStyle: WaveStyle = localStorage.getItem(STYLE_KEY) === 'spikes' ? 'spikes' : 'glow';
+let waveStyle: WaveStyle = WAVE_STYLES.find(([style]) => style === localStorage.getItem(STYLE_KEY))?.[0] ?? 'glow';
 
 export const getWaveStyle = () => waveStyle;
 const styleListeners = new Set<() => void>();
@@ -31,7 +33,7 @@ const onStyleChange = (listener: () => void) => {
 export const useWaveStyle = () => useSyncExternalStore(onStyleChange, getWaveStyle);
 
 /** Distance between bars, in pixels */
-export const waveStep = () => (waveStyle === 'glow' ? 5 : 4);
+export const waveStep = () => (waveStyle === 'spikes' ? 4 : 5);
 
 interface WaveLayout {
   center: number; // middle line of the wave
@@ -58,7 +60,11 @@ export function drawWave(ctx: CanvasRenderingContext2D, bars: Array<[number, num
     else path.rect(pos, center - length / 2, thick, length);
   };
 
-  if (waveStyle === 'glow') {
+  if (waveStyle === 'bars') {
+    const solid = new Path2D();
+    for (const [pos, amp] of bars) bar(solid, pos, step * 0.75, Math.max(2, amp * size));
+    ctx.fill(solid);
+  } else if (waveStyle === 'glow') {
     const tall = new Path2D();
     const core = new Path2D();
     for (const [pos, amp] of bars) {

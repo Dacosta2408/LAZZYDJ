@@ -35,7 +35,7 @@ export const SeratoPreparePane: React.FC<SeratoPreparePaneProps> = ({
             <Layers className="w-3.5 h-3.5" />
           </div>
           <div className="flex items-center gap-2">
-            <span className="font-extrabold text-amber-300 tracking-wider">SERATO PREPARE PANEL</span>
+            <span className="font-extrabold text-amber-300 tracking-wider">PREPARE PANEL</span>
             <span className="px-1.5 py-0.2 rounded text-[10px] bg-amber-950/60 border border-amber-800/80 text-amber-300 font-bold">
               {prepareTracks.length} QUEUED
             </span>
