@@ -53,6 +53,7 @@ interface DeckAudioNodes {
   stemBuffer?: AudioBuffer | null;
   stemTrackId?: string;
   stemOn?: boolean[];
+  stemMix?: number[] | null; // part levels set by Auto Mix during a transition
   stemInput?: ChannelSplitterNode;
   stemGains?: GainNode[];
 
@@ -652,7 +653,7 @@ class AudioEngine {
 
   // Real stems
   private usingStems(deck: DeckAudioNodes) {
-    return !!deck.stemBuffer && deck.stemTrackId === deck.track?.id && !!deck.stemOn?.some((on) => !on);
+    return !!deck.stemBuffer && deck.stemTrackId === deck.track?.id && (!!deck.stemMix || !!deck.stemOn?.some((on) => !on));
   }
 
   private dropStems(deckId: 'A' | 'B' | 'C' | 'D') {
@@ -660,6 +661,7 @@ class AudioEngine {
     deck.stemBuffer = null;
     deck.stemTrackId = undefined;
     deck.stemOn = [true, true, true, true];
+    deck.stemMix = null;
   }
 
   public hasStems(deckId: 'A' | 'B' | 'C' | 'D', trackId: string) {
@@ -692,23 +694,55 @@ class AudioEngine {
     deck.stemBuffer = buffer;
     deck.stemTrackId = trackId;
     deck.stemOn = [true, true, true, true];
+    deck.stemMix = null;
   }
 
   public setStemOn(deckId: 'A' | 'B' | 'C' | 'D', stem: number, on: boolean) {
     const deck = this.getDeck(deckId);
+    this.changeStems(deckId, () => { deck.stemOn = deck.stemOn!.map((value, i) => (i === stem ? on : value)); });
+  }
+
+  /** Levels for drums, bass, melody and vocals while Auto Mix blends two songs. Null gives the song back */
+  public setStemMix(deckId: 'A' | 'B' | 'C' | 'D', levels: number[] | null) {
+    const deck = this.getDeck(deckId);
+    if (!levels && !deck.stemMix) return;
+    this.changeStems(deckId, () => { deck.stemMix = levels; });
+  }
+
+  private changeStems(deckId: 'A' | 'B' | 'C' | 'D', change: () => void) {
+    const deck = this.getDeck(deckId);
     if (!deck.stemBuffer || !deck.stemGains) return;
     const before = this.usingStems(deck);
-    deck.stemOn = deck.stemOn!.map((value, i) => (i === stem ? on : value));
+    change();
     const after = this.usingStems(deck);
     const now = this.ctx!.currentTime;
     deck.stemGains.forEach((g, i) => {
+      const level = deck.stemOn![i] ? deck.stemMix?.[i] ?? 1 : 0;
       g.gain.cancelScheduledValues(now);
       // While switching over, the levels must already be right; otherwise glide to avoid a click
-      if (before !== after) g.gain.setValueAtTime(deck.stemOn![i] ? 1 : 0, now);
-      else g.gain.setTargetAtTime(deck.stemOn![i] ? 1 : 0, now, 0.01);
+      if (before !== after) g.gain.setValueAtTime(level, now);
+      else g.gain.setTargetAtTime(level, now, 0.02);
     });
     // Carry on from the same spot with the other audio
     if (before !== after && deck.isPlaying) this.play(deckId, this.getCurrentTime(deckId));
+  }
+
+  /** Whether someone is singing in this stretch of the song on a deck (seconds) */
+  public hasVocals(deckId: 'A' | 'B' | 'C' | 'D', from: number, to: number) {
+    const buffer = this.getDeck(deckId).stemBuffer;
+    if (!buffer) return false;
+    const parts = [0, 2, 4, 6].map((c) => buffer.getChannelData(c));
+    const start = Math.max(0, Math.floor(from * buffer.sampleRate));
+    const end = Math.min(buffer.length, Math.floor(to * buffer.sampleRate));
+    let vocals = 0;
+    let all = 0;
+    let count = 0;
+    for (let i = start; i < end; i += 16) {
+      for (let c = 0; c < 4; c++) all += parts[c][i] * parts[c][i];
+      vocals += parts[3][i] * parts[3][i];
+      count++;
+    }
+    return count > 0 && Math.sqrt(vocals / count) > 0.02 && vocals > all * 0.1;
   }
 
   // 3-Stem Separation Controls

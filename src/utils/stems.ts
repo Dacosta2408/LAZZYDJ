@@ -40,14 +40,19 @@ let worker: Worker | null = null;
 const hasModel = () => stemStore<number>(['model'], 'readonly', (tx) => tx.objectStore('model').count()).then((n) => n > 0);
 
 /** Queues songs for stem separation. Asks first if the model still has to be downloaded. */
-export async function prepareStems(tracks: Track[]) {
-  const todo = tracks.filter((t) => !state.saved[t.id] && !state.queue.includes(t.id));
+export async function prepareStems(tracks: Track[], soon = false) {
+  const todo = tracks.filter((t) => !state.saved[t.id] && (soon || !state.queue.includes(t.id)));
   if (!todo.length) return;
   if (!state.queue.length && !(await hasModel()) && !window.confirm('Stems needs a one-time download of about 172 MB. Download it now?')) return;
   navigator.storage?.persist?.();
   todo.forEach((t) => waiting.set(t.id, t));
   const idle = !state.queue.length;
-  update({ queue: [...state.queue, ...todo.map((t) => t.id).filter((id) => !state.queue.includes(id))], error: null });
+  const ids = todo.map((t) => t.id);
+  // Songs Auto Mix needs soon go right after the one being worked on
+  const queue = soon
+    ? [...state.queue.slice(0, 1), ...ids.filter((id) => id !== state.queue[0]), ...state.queue.slice(1).filter((id) => !ids.includes(id))]
+    : [...state.queue, ...ids.filter((id) => !state.queue.includes(id))];
+  update({ queue, error: null });
   if (idle) next();
 }
 
@@ -153,18 +158,37 @@ export async function clearStems() {
   update({ saved: {} });
 }
 
+export const isStemQueued = (trackId: string) => state.queue.includes(trackId);
+export const hasSavedStems = (trackId: string) => !!state.saved[trackId];
+
+const loading = new Map<string, Promise<void>>();
+
+/** Reads the saved stems of the song on a deck into the audio engine */
+export function loadStems(deck: DeckId, trackId: string): Promise<void> {
+  if (audioEngine.hasStems(deck, trackId)) return Promise.resolve();
+  const key = deck + trackId;
+  let job = loading.get(key);
+  if (!job) {
+    job = (async () => {
+      const data = await stemStore<StemData | undefined>(['data'], 'readonly', (tx) => tx.objectStore('data').get(trackId));
+      if (!data) return removeStems(trackId);
+      if (audioEngine.getDeck(deck).track?.id !== trackId) return; // another song was loaded meanwhile
+      const buffer = audioEngine.getContext().createBuffer(data.channels.length, data.channels[0].length, data.sampleRate);
+      data.channels.forEach((channel, i) => {
+        const out = buffer.getChannelData(i);
+        for (let s = 0; s < channel.length; s++) out[s] = channel[s] / 32767;
+      });
+      audioEngine.setStemBuffer(deck, trackId, buffer);
+    })().finally(() => loading.delete(key));
+    loading.set(key, job);
+  }
+  return job;
+}
+
 /** Turns one stem of the song on a deck on or off, reading the saved stems the first time */
 export async function toggleStem(deck: DeckId, trackId: string, name: StemName) {
-  if (!audioEngine.hasStems(deck, trackId)) {
-    const data = await stemStore<StemData | undefined>(['data'], 'readonly', (tx) => tx.objectStore('data').get(trackId));
-    if (!data) return removeStems(trackId);
-    const buffer = audioEngine.getContext().createBuffer(data.channels.length, data.channels[0].length, data.sampleRate);
-    data.channels.forEach((channel, i) => {
-      const out = buffer.getChannelData(i);
-      for (let s = 0; s < channel.length; s++) out[s] = channel[s] / 32767;
-    });
-    audioEngine.setStemBuffer(deck, trackId, buffer);
-  }
+  await loadStems(deck, trackId);
+  if (!audioEngine.hasStems(deck, trackId)) return;
   const on = audioEngine.getStemsOn(deck, trackId);
   audioEngine.setStemOn(deck, STEM_NAMES.indexOf(name), !on[STEM_NAMES.indexOf(name)]);
   update({ version: state.version + 1 });

@@ -142,6 +142,10 @@ header button { border-radius: 8px; }
 .am-group { display: flex; gap: 3px; padding: 3px; border-radius: 11px; box-shadow: var(--soft-in); }
 .am-group .dk-btn { height: 30px; padding: 0 9px; box-shadow: none; border-color: transparent; background: transparent; }
 .am-group .dk-btn.dk-on { background: linear-gradient(145deg, #22d3ee, #0e7490); }
+.am-stems { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 14px; margin-bottom: 6px; }
+.am-stems .am-group { align-items: center; }
+.am-stems .am-group span { padding: 0 8px; font-size: 10px; font-weight: 800; color: #94a3b8; }
+.am-stems p { font-size: 11px; color: #94a3b8; }
 .am-pop { position: absolute; left: 9px; right: 9px; bottom: calc(100% + 8px); max-height: 240px; overflow-y: auto; scrollbar-width: none; z-index: 5; padding: 10px 12px; border-radius: 12px; background: #1b2438; border: 1px solid #38bdf8; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7); display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; }
 .am-pop label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .am-pop select { background: #111725; border: 1px solid #38465f; border-radius: 6px; padding: 3px 6px; }

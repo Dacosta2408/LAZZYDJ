@@ -13,6 +13,8 @@ import { updateSettings, useSettings } from '../utils/settings';
 import { FX_LIST, FxName } from '../audio/fxRack';
 import { scoreGenreCompatibility } from '../utils/genreAnalysis';
 import { evaluateHarmonicMix } from '../audio/analyzer';
+import { useStems } from '../utils/stems';
+import { STEM_STYLE_LABEL, StemMixChoice } from '../audio/stemMix';
 import { Track } from '../types';
 
 interface AutomixPanelProps {
@@ -28,6 +30,14 @@ interface AutomixPanelProps {
   autoFx: FxName | null;
   className?: string;
 }
+
+const STEM_CHOICES: { value: StemMixChoice; label: string; hint: string }[] = [
+  { value: 'OFF', label: 'OFF', hint: 'Mix whole songs' },
+  { value: 'SMART', label: 'SMART', hint: 'Picks the best blend for each pair of songs from their tempo, key and vocals' },
+  { value: 'VOCAL', label: 'VOCAL SWAP', hint: 'The old singer leaves before the new one starts' },
+  { value: 'BEAT', label: 'BEAT SWAP', hint: 'New drums first, then bass, then melody and vocals' },
+  { value: 'ACAPELLA', label: 'ACAPELLA OUT', hint: 'The old vocals ride over the new beat' },
+];
 
 // Remembered while the full library is open
 let lastOrder: 'flow' | 'shuffle' | null = null;
@@ -67,7 +77,18 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
   } = useAutomix();
 
   const [showConfig, setShowConfig] = useState(false);
-  const { autoEffects } = useSettings();
+  const { autoEffects, automix: savedMix } = useSettings();
+  const stems = useStems();
+  const stemNote = (id?: string) => {
+    if (config.stemMix === 'OFF' || !id) return '';
+    if (stems.saved[id]) return 'stems ready';
+    if (stems.queue[0] === id) return stems.stage === 'download' ? 'downloading stem model' : stems.stage === 'separate' ? `preparing stems ${Math.round(stems.progress * 100)}%` : 'starting stems';
+    return stems.queue.includes(id) ? 'stems waiting' : 'no stems yet';
+  };
+  const chooseStemMix = (stemMix: StemMixChoice) => {
+    updateConfig({ stemMix });
+    updateSettings({ automix: { ...savedMix, stemMix } });
+  };
   const [order, setOrderState] = useState(lastOrder);
   const setOrder = (next: typeof lastOrder) => { lastOrder = next; setOrderState(next); };
   const running = state !== 'IDLE';
@@ -109,13 +130,24 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
           {autoFx && <div className="am-fx">EFFECT: {FX_LIST.find((f) => f.name === autoFx)?.label}</div>}
           {mixing && (
             <div className="am-mixing">
-              MIXING INTO {activeTransition.incomingTrack.title}: {Math.max(0, Math.round((1 - transitionProgress) * activeTransition.duration))}s left
+              {activeTransition.stemStyle ? `${STEM_STYLE_LABEL[activeTransition.stemStyle].toUpperCase()}: ` : ''}MIXING INTO {activeTransition.incomingTrack.title}: {Math.max(0, Math.round((1 - transitionProgress) * activeTransition.duration))}s left
               <div><i style={{ width: `${Math.round(transitionProgress * 100)}%` }} /></div>
             </div>
           )}
         </div>
 
       <div className="am-controls">
+      <div className="am-stems">
+        <div className="am-group" role="group" aria-label="Stem mixing">
+          <span>STEM MIXING</span>
+          {STEM_CHOICES.map((c) => (
+            <button key={c.value} type="button" data-stemmix={c.value} title={c.hint} aria-pressed={config.stemMix === c.value} onClick={() => chooseStemMix(c.value)} className={`dk-btn ${config.stemMix === c.value ? 'dk-on' : ''}`}>{c.label}</button>
+          ))}
+        </div>
+        {config.stemMix !== 'OFF' && running && !mixing && !paused && (
+          <p id="am-stem-status">This song: {stemNote(currentTrack?.id) || 'none'}. Next: {stemNote(nextTrack?.id) || 'none'}.</p>
+        )}
+      </div>
       {showConfig && (
         <div className="am-pop">
           <label>Fade shape
@@ -177,7 +209,7 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
                   <b>{idx + 1}</b>
                   <div className="am-row-title" title={[harmonic ? harmonic.description : '', genre !== null ? `Genre match ${genre}%` : ''].filter(Boolean).join('. ')}>
                     <strong>{track.title}</strong>
-                    <span>{track.artist} · {track.bpm.toFixed(0)} BPM{track.camelotKey ? ` · ${track.camelotKey}` : ''}{harmonic && harmonic.status !== 'CLASH' ? ' · keys match' : ''}</span>
+                    <span>{track.artist} · {track.bpm.toFixed(0)} BPM{track.camelotKey ? ` · ${track.camelotKey}` : ''}{harmonic && harmonic.status !== 'CLASH' ? ' · keys match' : ''}{stemNote(track.id) ? ` · ${stemNote(track.id)}` : ''}</span>
                   </div>
                   <button className="dk-btn" onClick={() => move(idx, -1)} disabled={idx === 0} title="Move up"><ChevronUp /></button>
                   <button className="dk-btn" onClick={() => move(idx, 1)} disabled={idx === queue.length - 1} title="Move down"><ChevronDown /></button>

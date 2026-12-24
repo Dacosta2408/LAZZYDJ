@@ -150,6 +150,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, a
             <Choice label="Match tempo" value={automixConfig.syncTempo} options={ON_OFF} onChange={(syncTempo) => onAutomixChange({ syncTempo })} />
             <Choice label="Prefer matching keys" value={automixConfig.harmonicMixing} options={ON_OFF} onChange={(harmonicMixing) => onAutomixChange({ harmonicMixing })} />
             <Choice label="Swap bass halfway" value={automixConfig.autoEqBassSwap} options={ON_OFF} onChange={(autoEqBassSwap) => onAutomixChange({ autoEqBassSwap })} />
+            <Choice label="Stem mixing" value={automixConfig.stemMix} options={[['OFF', 'Off'], ['SMART', 'Smart'], ['VOCAL', 'Vocal'], ['BEAT', 'Beat'], ['ACAPELLA', 'Acapella']]} onChange={(stemMix) => onAutomixChange({ stemMix })} />
             <Choice label="After the last song" value={settings.queueEnd} options={[['repeat', 'Replay'], ['library', 'Library'], ['stop', 'Stop']]} onChange={(queueEnd) => updateSettings({ queueEnd })} />
           </section>
 

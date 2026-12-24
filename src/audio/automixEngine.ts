@@ -18,6 +18,8 @@ import { Track } from '../types';
 import { audioEngine } from './audioEngine';
 import { getSettings } from '../utils/settings';
 import { canLoadAudio } from './audioCache';
+import { hasSavedStems, isStemQueued, loadStems, prepareStems } from '../utils/stems';
+import { pickStemStyle, stemLevels, StemMixChoice, StemStyle } from './stemMix';
 import {
   scoreGenreCompatibility,
   checkMashupSafety,
@@ -83,6 +85,8 @@ export interface AutomixConfig {
   minOutroDurationSeconds: number;
   /** Swap bass / low-end frequencies at the 50% transition progress point to prevent phase cancellation */
   autoEqBassSwap: boolean;
+  /** Blend songs part by part (drums, bass, melody, vocals) */
+  stemMix: StemMixChoice;
   /** Unload audio buffer memory after playback ends to avoid browser memory leaks */
   unloadBuffersAfterPlay: boolean;
   /** Pre-cue lead time in seconds before transition to have standby deck ready */
@@ -130,6 +134,7 @@ export interface TransitionEvent {
   curve: CrossfadeCurve;
   bpm: number;
   progress?: number; // 0 to 1
+  stemStyle?: StemStyle | null; // set when the songs are blended part by part
 }
 
 /**
@@ -181,6 +186,7 @@ export const DEFAULT_AUTOMIX_CONFIG: AutomixConfig = {
   allowHalfDoubleTempo: true,
   minOutroDurationSeconds: 15,
   autoEqBassSwap: true,
+  stemMix: 'OFF',
   unloadBuffersAfterPlay: false,
   preCueLeadTimeSeconds: 8,
 };
@@ -219,7 +225,8 @@ export class AutomixEngine {
   private running = false;
   private standbyReady = false;
   private holdAutoMix = false;
-  private mix: { start: number; duration: number; bassSwapped: boolean } | null = null;
+  private mix: { start: number; duration: number; bassSwapped: boolean; stems: StemStyle | null } | null = null;
+  private stemsAsked = new Set<string>();
   private glide: { deckId: DeckId; from: number; start: number } | null = null;
   private pool: Track[] = [];
 
@@ -321,6 +328,7 @@ export class AutomixEngine {
    */
   public updateConfig(newConfig: Partial<AutomixConfig>) {
     const harmonicTurnedOn = newConfig.harmonicMixing === true && !this.config.harmonicMixing;
+    if (newConfig.stemMix && newConfig.stemMix !== this.config.stemMix) this.stemsAsked.clear();
     this.config = { ...this.config, ...newConfig };
     if (harmonicTurnedOn) this.orderQueueByKey();
   }
@@ -897,11 +905,31 @@ export class AutomixEngine {
     }
 
     this.fillStandby();
+    this.readyStems();
     if (!this.standbyReady || this.holdAutoMix) return;
 
     const remaining = (deck.track.duration - audioEngine.getCurrentTime(this.activeDeckId)) / this.rate(this.activeDeckId);
     const length = this.mixSeconds(this.activeDeckId);
     if (remaining <= length + 0.2) this.beginMix(Math.max(0.1, Math.min(length, remaining)));
+  }
+
+  /** With stem mixing on, gets the stems of this song and the next ones ready ahead of time */
+  private readyStems() {
+    if (this.config.stemMix === 'OFF') return;
+    const decks = [this.activeDeckId, ...(this.standbyReady ? [this.standbyDeckId] : [])];
+    const soon = [...decks.map((id) => audioEngine.getDeck(id).track), ...this.playlistQueue.slice(0, 3)].filter((t): t is Track => !!t);
+    const fresh = soon.filter((t) => !this.stemsAsked.has(t.id) && !hasSavedStems(t.id));
+    if (fresh.length) {
+      fresh.forEach((t) => this.stemsAsked.add(t.id));
+      // Sent together with those still waiting, so the nearest songs stay first in line
+      prepareStems(soon.filter((t) => fresh.includes(t) || isStemQueued(t.id)), true).catch((err) => console.error('[AutomixEngine] Could not prepare stems:', err));
+    }
+    for (const id of decks) {
+      const track = audioEngine.getDeck(id).track;
+      if (track && hasSavedStems(track.id) && !audioEngine.hasStems(id, track.id)) {
+        loadStems(id, track.id).catch((err) => console.error('[AutomixEngine] Could not read stems:', err));
+      }
+    }
   }
 
   private mixSeconds(deckId: DeckId): number {
@@ -937,12 +965,14 @@ export class AutomixEngine {
 
     let tempo = 1;
     let startAt = 0;
+    let matched = Math.abs(outgoing.track.bpm * this.rate(from) - incoming.track.bpm) < incoming.track.bpm * 0.02;
     if (this.config.syncTempo && duration > 0.5) {
       const outGrid = gridFor(outgoing.track);
       const inGrid = gridFor(incoming.track);
       const sync = this.calculateBpmSync(outGrid.bpm * this.rate(from), inGrid.bpm);
       if (sync.isCompatible) {
         tempo = sync.syncRate;
+        matched = true;
         // Begin at the first beat, as far into the beat as the playing song is right now
         startAt = inGrid.offset + beatPhase(outGrid, audioEngine.getCurrentTime(from)) * (60 / inGrid.bpm);
       }
@@ -951,17 +981,37 @@ export class AutomixEngine {
     audioEngine.crossfaderCurve = this.config.crossfadeCurve;
     audioEngine.setKeyLock(to, this.config.preservePitch);
     audioEngine.setPlaybackRate(to, tempo);
-    audioEngine.setEq(to, 0, 0, this.config.autoEqBassSwap && this.config.transitionMode === 'SMOOTH' ? -20 : 0);
+    // Part by part blending needs the stems of both songs; without them this is a normal mix
+    let stems: StemStyle | null = null;
+    if (this.config.stemMix !== 'OFF' && this.config.transitionMode !== 'CUT' && duration > 4
+      && audioEngine.hasStems(from, outgoing.track.id) && audioEngine.hasStems(to, incoming.track.id)) {
+      const now = audioEngine.getCurrentTime(from);
+      const keyOut = outgoing.track.camelotKey;
+      const keyIn = incoming.track.camelotKey;
+      stems = pickStemStyle(this.config.stemMix, {
+        tempoMatched: matched,
+        keysMatch: !keyOut || !keyIn || this.isHarmonicallyCompatible(keyOut, keyIn),
+        outgoingSings: audioEngine.hasVocals(from, now, now + duration * this.rate(from)),
+        incomingSings: audioEngine.hasVocals(to, startAt, startAt + duration * tempo),
+      });
+      // Songs that cannot be matched change over quickly
+      if (!matched) duration = Math.min(duration, this.calculatePhraseDuration(outgoing.track.bpm * this.rate(from), 4));
+      const levels = stemLevels(stems, 0);
+      audioEngine.setStemMix(from, levels.out);
+      audioEngine.setStemMix(to, levels.in);
+    }
+    audioEngine.setEq(to, 0, 0, !stems && this.config.autoEqBassSwap && this.config.transitionMode === 'SMOOTH' ? -20 : 0);
     audioEngine.setFilter(to, 0);
     this.setCrossfader(this.side(from));
     audioEngine.play(to, startAt);
     if (!incoming.isPlaying) {
+      audioEngine.setStemMix(from, null);
       this.standbyReady = false;
       return;
     }
 
     const start = this.getAudioContext().currentTime;
-    this.mix = { start, duration, bassSwapped: false };
+    this.mix = { start, duration, bassSwapped: false, stems };
     this.transitionEventData = {
       outgoingDeckId: from,
       incomingDeckId: to,
@@ -973,11 +1023,12 @@ export class AutomixEngine {
       phraseBars: this.config.phraseLengthBars,
       curve: this.config.crossfadeCurve,
       bpm: outgoing.track.bpm,
+      stemStyle: stems,
     };
     this.setState('MIXING');
     this.emit('transitionStart', this.transitionEventData);
 
-    if (typeof audioEngine.applyTransitionPreset === 'function' && duration > 0.5) {
+    if (typeof audioEngine.applyTransitionPreset === 'function' && duration > 0.5 && !stems) {
       try {
         if (this.config.transitionMode === 'SMOOTH') audioEngine.applyTransitionPreset('smoothFade', from, duration);
         else if (this.config.transitionMode === 'MASHUP') audioEngine.applyTransitionPreset('reverbTail', from, duration);
@@ -1001,10 +1052,20 @@ export class AutomixEngine {
 
     const elapsed = this.getAudioContext().currentTime - this.mix.start;
     const progress = outgoing.ended ? 1 : Math.max(0, Math.min(1, elapsed / this.mix.duration));
-    this.setCrossfader(this.side(from) + (this.side(to) - this.side(from)) * progress);
+    if (this.mix.stems) {
+      // The parts do the blending, so the crossfader waits in the middle
+      const position = progress < 0.2 ? this.side(from) * (1 - progress / 0.2)
+        : progress > 0.8 ? this.side(to) * ((progress - 0.8) / 0.2) : 0;
+      this.setCrossfader(position);
+      const levels = stemLevels(this.mix.stems, progress);
+      audioEngine.setStemMix(from, levels.out);
+      audioEngine.setStemMix(to, levels.in);
+    } else {
+      this.setCrossfader(this.side(from) + (this.side(to) - this.side(from)) * progress);
+    }
     this.emit('transitionProgress', progress, this.transitionEventData);
 
-    if (!this.mix.bassSwapped && progress >= 0.5 && this.config.autoEqBassSwap && this.config.transitionMode === 'SMOOTH') {
+    if (!this.mix.stems && !this.mix.bassSwapped && progress >= 0.5 && this.config.autoEqBassSwap && this.config.transitionMode === 'SMOOTH') {
       audioEngine.setEq(from, 0, 0, -26);
       audioEngine.setEq(to, 0, 0, 0);
       this.mix.bassSwapped = true;
@@ -1039,6 +1100,7 @@ export class AutomixEngine {
     for (const id of ['A', 'B'] as DeckId[]) {
       audioEngine.setEq(id, 0, 0, 0);
       audioEngine.resetEffects(id);
+      audioEngine.setStemMix(id, null);
     }
   }
 
