@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useSettings } from '../utils/settings';
 import { Play, Pause, SkipBack, SkipForward, X, Plus, Music, ArrowUpFromLine, RotateCcw } from 'lucide-react';
 import { DeckState } from '../types';
 import { HOT_CUE_COLORS } from '../utils/cueStore';
@@ -48,7 +49,9 @@ export const Deck: React.FC<DeckProps> = (props) => {
   const time = track ? Math.min(deck.currentTime, duration) : 0;
   const color = DECK_COLOR[id];
 
-  const [range, setRange] = useState(8);
+  const { tempoRange } = useSettings();
+  const [range, setRange] = useState<number>(tempoRange);
+  useEffect(() => setRange(tempoRange), [tempoRange]);
   const shownRange = PITCH_RANGES.find((r) => r >= Math.max(range, Math.abs(deck.tempoPitch) - 0.01)) ?? 50;
 
   const overview = useAnimatedCanvas((ctx, width, height) => {

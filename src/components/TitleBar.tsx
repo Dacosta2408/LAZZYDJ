@@ -25,6 +25,14 @@ import {
 } from 'lucide-react';
 import { WorkspaceMode } from '../types';
 import { MasterStereoMeter } from './MasterStereoMeter';
+import { audioEngine } from '../audio/audioEngine';
+import { getSettings } from '../utils/settings';
+
+/** Present only in the desktop app (see electron/preload.cjs) */
+const desktop = (window as unknown as {
+  lazydj?: { minimize: () => void; toggleMaximize: () => void; close: () => void };
+}).lazydj;
+if (desktop) document.documentElement.classList.add('is-desktop');
 
 export interface TitleBarProps {
   latencyMs?: number;
@@ -37,6 +45,7 @@ export interface TitleBarProps {
   isAutomixActive?: boolean;
   onStopAutomix?: () => void;
   onOpenMidiModal?: () => void;
+  onOpenSettings: () => void;
   midiDeviceCount?: number;
   isMidiConnected?: boolean;
 }
@@ -50,6 +59,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   isAutomixActive = false,
   onStopAutomix,
   onOpenMidiModal,
+  onOpenSettings,
   midiDeviceCount = 0,
   isMidiConnected = false,
 }) => {
@@ -74,6 +84,12 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     } else {
       document.exitFullscreen().catch(() => {});
     }
+  };
+
+  const closeApp = () => {
+    const playing = (['A', 'B', 'C', 'D'] as const).some((id) => audioEngine.getDeck(id)?.isPlaying);
+    if (playing && getSettings().askBeforeClose && !window.confirm('Music is still playing. Close LazyDJ?')) return;
+    desktop?.close();
   };
 
   return (
@@ -230,8 +246,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           <button
             id="btn-settings"
             type="button"
+            onClick={onOpenSettings}
             className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded transition-colors"
-            title="Audio & Engine Settings"
+            title="Settings"
             aria-label="Settings"
           >
             <Settings className="w-3.5 h-3.5" aria-hidden="true" />
@@ -251,8 +268,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           <button 
             id="win-minimize"
             type="button"
-            className="w-6 h-6 flex items-center justify-center text-slate-400 hover:bg-slate-800 hover:text-slate-200 rounded"
-            title="Minimize"
+            onClick={() => desktop?.minimize()}
+            disabled={!desktop}
+            className="disabled:opacity-30 w-6 h-6 flex items-center justify-center text-slate-400 hover:bg-slate-800 hover:text-slate-200 rounded"
+            title={desktop ? 'Minimize' : 'Minimize works in the desktop app'}
             aria-label="Minimize Window"
           >
             <Minus className="w-3 h-3" aria-hidden="true" />
@@ -260,7 +279,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           <button 
             id="win-maximize"
             type="button"
-            onClick={toggleFullscreen}
+            onClick={desktop ? desktop.toggleMaximize : toggleFullscreen}
             className="w-6 h-6 flex items-center justify-center text-slate-400 hover:bg-slate-800 hover:text-slate-200 rounded"
             title="Maximize"
             aria-label="Maximize Window"
@@ -270,8 +289,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           <button 
             id="win-close"
             type="button"
-            className="w-6 h-6 flex items-center justify-center text-slate-400 hover:bg-rose-900/60 hover:text-rose-200 rounded"
-            title="Close"
+            onClick={closeApp}
+            disabled={!desktop}
+            className="disabled:opacity-30 w-6 h-6 flex items-center justify-center text-slate-400 hover:bg-rose-900/60 hover:text-rose-200 rounded"
+            title={desktop ? 'Close' : 'Close works in the desktop app'}
             aria-label="Close Window"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />

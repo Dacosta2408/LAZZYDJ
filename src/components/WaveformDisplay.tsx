@@ -1,9 +1,9 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { audioEngine } from '../audio/audioEngine';
 import { gridFor } from '../audio/beatGrid';
 import { AutoMixConfig, DeckState } from '../types';
-import { DECK_COLOR, DECK_NUMBER, WaveStyle, drawWave, getWaveStyle, levelBetween, peaksFor, setWaveStyle, useAnimatedCanvas, waveStep } from './waveform';
+import { DECK_COLOR, DECK_NUMBER, drawWave, levelBetween, peaksFor, setWaveStyle, useAnimatedCanvas, useWaveStyle, waveStep } from './waveform';
 
 interface WaveformDisplayProps {
   decks: DeckState[];
@@ -96,12 +96,8 @@ const Lane: React.FC<{ deck: DeckState; height: number }> = ({ deck, height }) =
 };
 
 export const WaveformDisplay: React.FC<WaveformDisplayProps> = ({ decks, automix, isVisible = true, onToggleVisible }) => {
-  const [style, setStyle] = useState<WaveStyle>(getWaveStyle);
-  const nextStyle = () => {
-    const next: WaveStyle = style === 'glow' ? 'spikes' : 'glow';
-    setWaveStyle(next);
-    setStyle(next);
-  };
+  const style = useWaveStyle();
+  const nextStyle = () => setWaveStyle(style === 'glow' ? 'spikes' : 'glow');
 
   return (
   <div id="master-waveform-container" className={`wf ${isVisible ? '' : 'wf--hidden'}`}>

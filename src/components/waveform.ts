@@ -1,5 +1,5 @@
 // Shared drawing helpers for the rainbow waveforms.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 export type DeckId = 'A' | 'B' | 'C' | 'D';
 
@@ -18,10 +18,17 @@ const STYLE_KEY = 'lazzydj.waveStyle';
 let waveStyle: WaveStyle = localStorage.getItem(STYLE_KEY) === 'spikes' ? 'spikes' : 'glow';
 
 export const getWaveStyle = () => waveStyle;
+const styleListeners = new Set<() => void>();
 export function setWaveStyle(style: WaveStyle) {
   waveStyle = style;
   localStorage.setItem(STYLE_KEY, style);
+  styleListeners.forEach((listener) => listener());
 }
+const onStyleChange = (listener: () => void) => {
+  styleListeners.add(listener);
+  return () => { styleListeners.delete(listener); };
+};
+export const useWaveStyle = () => useSyncExternalStore(onStyleChange, getWaveStyle);
 
 /** Distance between bars, in pixels */
 export const waveStep = () => (waveStyle === 'glow' ? 5 : 4);
@@ -32,12 +39,13 @@ interface WaveLayout {
   from: number; // where the wave starts and ends along the song
   to: number;
   vertical?: boolean;
+  step?: number; // closer bars for small waveforms
 }
 
 /** Draws [position, loudness] bars in the chosen style. Canvases redraw every frame, so a style change shows at once */
 export function drawWave(ctx: CanvasRenderingContext2D, bars: Array<[number, number]>, layout: WaveLayout) {
   const { center, size, from, to, vertical } = layout;
-  const step = waveStep();
+  const step = layout.step ?? waveStep();
   const gradient = vertical ? ctx.createLinearGradient(0, from, 0, to) : ctx.createLinearGradient(from, 0, to, 0);
   const palette = PALETTES[waveStyle];
   palette.forEach((color, i) => gradient.addColorStop(i / (palette.length - 1), color));

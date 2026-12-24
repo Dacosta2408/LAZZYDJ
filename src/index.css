@@ -800,3 +800,24 @@ body {
 
 /* Decks stretch to the same height as the middle panel */
 @media (min-width: 900px) { .dk-side > * { flex: 1 0 auto; } }
+
+/* Settings window */
+.st-back { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(2, 4, 10, 0.75); }
+.st-window { width: min(780px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow: hidden; background: #10141f; border: 1px solid #38465f; border-radius: 10px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); padding: 14px 18px; font-size: 12px; color: #dbe4f3; }
+.st-head, .st-foot { display: flex; align-items: center; gap: 8px; }
+.st-head { justify-content: space-between; letter-spacing: 0.08em; }
+.st-head .dk-btn { width: 26px; }
+.st-columns { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; margin: 4px 0 12px; }
+.st-columns h3 { margin: 10px 0 2px; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: #7cc4ff; }
+.st-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; }
+.st-choices { display: flex; gap: 3px; flex-shrink: 0; }
+.st-choices .dk-btn { min-width: 40px; padding: 0 7px; }
+.st-row select { min-width: 0; width: 190px; background: #1a2232; border: 1px solid #38465f; border-radius: 4px; color: #dbe4f3; padding: 3px 4px; }
+.st-foot { justify-content: flex-end; border-top: 1px solid #243048; padding-top: 10px; }
+.st-foot .dk-btn { padding: 0 12px; min-height: 28px; }
+.st-foot .dk-btn:first-child { margin-right: auto; }
+
+/* Desktop app: the top bar moves the window */
+.is-desktop #app-title-bar { -webkit-app-region: drag; }
+.is-desktop #app-title-bar button, .is-desktop #app-title-bar input, .is-desktop #app-title-bar nav, .is-desktop #app-title-bar > div:last-child { -webkit-app-region: no-drag; }
+.is-desktop body:has(.st-back, .fixed.inset-0) #app-title-bar { -webkit-app-region: no-drag; }

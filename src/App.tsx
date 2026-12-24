@@ -21,6 +21,8 @@ import { generateSmartRandomQueue } from './utils/smartAutomixQueue';
 import { useAutomix } from './hooks/useAutomix';
 import { useMidiController } from './hooks/useMidiController';
 import { MidiModal } from './components/MidiModal';
+import { SettingsModal } from './components/SettingsModal';
+import { Settings, getSettings, updateSettings, useSettings } from './utils/settings';
 import { AutomixPanel } from './components/AutomixPanel';
 import { useWorkspaceSplitter, WorkspaceResizeHandle } from './components/WorkspaceSplitter';
 
@@ -126,7 +128,10 @@ export default function App() {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [activePlaylistId, setActivePlaylistId] = useState('pl-all');
   const [lastCloudSync, setLastCloudSync] = useState<string | null>(null);
-  const [isWaveformVisible, setIsWaveformVisible] = useState(true);
+  const settings = useSettings();
+  const isWaveformVisible = settings.showWaveforms;
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const closeSettings = useCallback(() => setIsSettingsOpen(false), []);
 
   // Workspace Mode (2 Deck, 4 Deck, Automix)
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('two-deck');
@@ -526,6 +531,41 @@ export default function App() {
     const modes = { smooth_blend: 'SMOOTH', eq_morph: 'CUT', stem_swap: 'MASHUP', filter_sweep: 'ECHO' } as const;
     automixHook.updateConfig({ transitionMode: modes[automix.transitionStyle as keyof typeof modes] ?? 'SMOOTH' });
   }, [automix.transitionStyle, automixHook]);
+
+  // Saved settings take effect when the app starts and whenever they change
+  useEffect(() => {
+    audioEngine.crossfaderCurve = settings.crossfaderCurve;
+    audioEngine.updateCrossfader(audioEngine.getCrossfaderPosition());
+  }, [settings.crossfaderCurve]);
+
+  const appliedOutput = useRef('');
+  useEffect(() => {
+    if (!settings.outputId && !appliedOutput.current) return;
+    appliedOutput.current = settings.outputId;
+    const context = audioEngine.getContext() as AudioContext & { setSinkId?: (id: string) => Promise<void> };
+    // An unplugged device is skipped; sound stays on the Windows default
+    context.setSinkId?.(settings.outputId).catch((err) => console.warn('Could not use that sound output:', err));
+  }, [settings.outputId]);
+
+  const appliedKeyLock = useRef(true);
+  useEffect(() => {
+    if (appliedKeyLock.current === settings.keyLock) return;
+    appliedKeyLock.current = settings.keyLock;
+    audioEngine.getContext();
+    (['A', 'B', 'C', 'D'] as const).forEach((id) => {
+      audioEngine.setKeyLock(id, settings.keyLock);
+      setDeckState(id, (d) => ({ ...d, keyLock: settings.keyLock }));
+    });
+  }, [settings.keyLock, setDeckState]);
+
+  useEffect(() => {
+    automixHook.updateConfig(getSettings().automix);
+  }, [automixHook.updateConfig]);
+
+  const handleAutomixSetting = useCallback((change: Settings['automix']) => {
+    automixHook.updateConfig(change);
+    updateSettings({ automix: { ...getSettings().automix, ...change } });
+  }, [automixHook.updateConfig]);
 
   // Library & File System Operations
   const commitToDeck = useCallback((deckId: 'A' | 'B' | 'C' | 'D', track: Track) => {
@@ -1099,6 +1139,7 @@ export default function App() {
           isAutomixActive={automixHook.state !== 'IDLE'}
           onStopAutomix={handleStopAndReturn}
           onOpenMidiModal={() => setIsMidiModalOpen(true)}
+          onOpenSettings={() => setIsSettingsOpen(true)}
           midiDeviceCount={midi.devices.length}
           isMidiConnected={midi.isEnabled}
         />
@@ -1148,7 +1189,7 @@ export default function App() {
           decks={workspaceMode === 'four-deck' ? [deckA, deckB, deckC, deckD] : [deckA, deckB]}
           automix={automix}
           isVisible={isWaveformVisible}
-          onToggleVisible={() => setIsWaveformVisible((prev) => !prev)}
+          onToggleVisible={() => updateSettings({ showWaveforms: !getSettings().showWaveforms })}
         />
       </header>
 
@@ -1317,6 +1358,18 @@ export default function App() {
           />
         </div>
       </div>
+
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={closeSettings}
+        automixConfig={automixHook.config}
+        onAutomixChange={handleAutomixSetting}
+        onResetLayout={() => {
+          localStorage.removeItem('lazzydj.heightBeforeFour');
+          heightBeforeFour.current = null;
+          updateDeckHeight(Math.round((splitContainerRef.current?.clientHeight ?? 700) * 0.55));
+        }}
+      />
 
       {/* 5. Web MIDI API Controller Modal & Learning Console */}
       <MidiModal

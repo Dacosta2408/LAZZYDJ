@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useSettings } from '../utils/settings';
 import { audioEngine } from '../audio/audioEngine';
 import { gridFor } from '../audio/beatGrid';
 import { FX_LIST, FxName } from '../audio/fxRack';
@@ -25,17 +26,18 @@ export const CenterConsole: React.FC<CenterConsoleProps> = (props) => {
   const [fxOn, setFxOn] = useState<FxName[]>(() => FX_LIST.map((fx) => fx.name).filter((name) => audioEngine.fx?.isOn(name)));
   const drag = useRef<{ y: number; deckId: DeckId } | null>(null);
   const fadeTimer = useRef(0);
+  const { fadeBeats } = useSettings();
   const columns = [...decks].sort((a, b) => (a.deckId < b.deckId ? -1 : 1));
   const tempo = (decks.find((d) => d.isPlaying) ?? decks[0])?.bpm || 120;
 
   const stopFade = () => window.clearInterval(fadeTimer.current);
   useEffect(() => stopFade, []);
 
-  // Move the crossfader smoothly to one side over 8 beats
+  // Move the crossfader smoothly to one side over the chosen number of beats
   const fadeTo = (target: number) => {
     stopFade();
     const from = crossfader;
-    const length = (8 * 60000) / tempo;
+    const length = (fadeBeats * 60000) / tempo;
     const started = performance.now();
     fadeTimer.current = window.setInterval(() => {
       const p = Math.min(1, (performance.now() - started) / length);
@@ -175,9 +177,9 @@ export const CenterConsole: React.FC<CenterConsoleProps> = (props) => {
           <span style={{ color: DECK_COLOR.B }}>{rightName}</span>
         </div>
         <div className="cc-row">
-          <button id="btn-fade-left" className="dk-btn" onClick={() => fadeTo(-1)} title={`Fade smoothly to ${leftName} over 8 beats`}>◀ FADE</button>
+          <button id="btn-fade-left" className="dk-btn" onClick={() => fadeTo(-1)} title={`Fade smoothly to ${leftName} over ${fadeBeats} beats`}>◀ FADE</button>
           <button id="btn-xfader-center" className="dk-btn" onClick={() => moveCrossfader(0)} title="Put the crossfader in the middle">CENTER</button>
-          <button id="btn-fade-right" className="dk-btn" onClick={() => fadeTo(1)} title={`Fade smoothly to ${rightName} over 8 beats`}>FADE ▶</button>
+          <button id="btn-fade-right" className="dk-btn" onClick={() => fadeTo(1)} title={`Fade smoothly to ${rightName} over ${fadeBeats} beats`}>FADE ▶</button>
         </div>
         <label className="cc-slider">
           <span>MASTER</span>

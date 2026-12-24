@@ -1,4 +1,5 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
+import { drawWave, useWaveStyle } from '../waveform';
 
 interface SeratoWaveformPreviewProps {
   waveformData: number[];
@@ -10,111 +11,73 @@ interface SeratoWaveformPreviewProps {
   className?: string;
 }
 
+const STEP = 3;
+
+/** The small waveform in the song list, in the same style as the decks. Click to preview */
 export const SeratoWaveformPreview: React.FC<SeratoWaveformPreviewProps> = ({
   waveformData,
-  accentColor = '#06b6d4',
-  duration,
   previewOffset = 0,
   isPlayingPreview = false,
   onScrubPreview,
   className = '',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const style = useWaveStyle();
+  const [size, setSize] = useState({ width: 0, height: 0 });
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const observer = new ResizeObserver(() => setSize({ width: canvas.clientWidth, height: canvas.clientHeight }));
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    const { width, height } = size;
+    if (!canvas || !ctx || !width || !height) return;
 
     const dpr = window.devicePixelRatio || 1;
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
-
-    if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
-    }
-
-    ctx.save();
-    ctx.scale(dpr, dpr);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    // Background track line
-    ctx.fillStyle = '#11141c';
-    ctx.fillRect(0, 0, width, height);
-
-    // Center divider line
-    ctx.strokeStyle = '#1e2430';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, height / 2);
-    ctx.lineTo(width, height / 2);
-    ctx.stroke();
-
-    const data = waveformData.length > 0 ? waveformData : [0.2, 0.4, 0.6, 0.5, 0.8, 0.3];
-    const totalBars = data.length;
-    const barWidth = Math.max(1, width / totalBars);
-
-    // Render Serato 3-band frequency colored waveform
-    for (let i = 0; i < totalBars; i++) {
-      const x = i * barWidth;
-      const val = data[i];
-      const barHeight = Math.max(2, val * (height * 0.85));
-      const y = (height - barHeight) / 2;
-
-      // Serato 3-band color grading based on energy & position
-      // Low energy = deep blue/indigo (bass), Mid energy = cyan/emerald (vocals/leads), High peaks = bright white/amber
-      let strokeColor: string;
-      if (val > 0.75) {
-        strokeColor = '#ffffff'; // Transient high peak
-      } else if (val > 0.5) {
-        strokeColor = '#38bdf8'; // Mid frequency / lead
-      } else if (val > 0.25) {
-        strokeColor = '#0284c7'; // Low-mid punch
-      } else {
-        strokeColor = '#1d4ed8'; // Sub-bass body
+    const bars: Array<[number, number]> = [];
+    const count = Math.floor(width / STEP);
+    const top = Math.max(0.01, ...waveformData);
+    for (let i = 0; i < count && waveformData.length > 0; i++) {
+      const start = Math.floor((i / count) * waveformData.length);
+      const end = Math.max(start + 1, Math.floor(((i + 1) / count) * waveformData.length));
+      let max = 0;
+      let sum = 0;
+      for (let j = start; j < end; j++) {
+        max = Math.max(max, waveformData[j]);
+        sum += waveformData[j];
       }
-
-      ctx.fillStyle = strokeColor;
-      ctx.fillRect(x, y, Math.max(1, barWidth - 0.5), barHeight);
+      bars.push([i * STEP, Math.pow((0.5 * max + 0.5 * (sum / (end - start))) / top, 1.6)]);
     }
+    drawWave(ctx, bars, { center: height / 2, size: height - 2, from: 0, to: width, step: STEP });
 
-    // Preview playhead if active
-    if (isPlayingPreview && previewOffset > 0) {
-      const playheadX = previewOffset * width;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(playheadX, 0);
-      ctx.lineTo(playheadX, height);
-      ctx.stroke();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(playheadX - 2, 0, 4, 3);
+    if (isPlayingPreview) {
+      const x = previewOffset * width;
+      ctx.fillStyle = 'rgba(7,9,14,0.55)';
+      ctx.fillRect(0, 0, x, height);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(x - 0.75, 0, 1.5, height);
     }
-
-    ctx.restore();
-  }, [waveformData, accentColor, duration, previewOffset, isPlayingPreview]);
+  }, [waveformData, previewOffset, isPlayingPreview, style, size]);
 
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!onScrubPreview) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const clickX = e.clientX - rect.left;
-    const percent = Math.max(0, Math.min(1, clickX / rect.width));
-    onScrubPreview(percent);
+    const rect = e.currentTarget.getBoundingClientRect();
+    onScrubPreview?.(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)));
   };
 
   return (
-    <div className={`relative h-6 rounded overflow-hidden border border-slate-800/80 group cursor-pointer ${className}`}>
-      <canvas
-        ref={canvasRef}
-        onClick={handleClick}
-        className="w-full h-full block"
-        title="Click to audition / preview from here"
-      />
+    <div className={`relative h-6 rounded overflow-hidden border border-slate-800/80 bg-[#0b0e15] cursor-pointer ${className}`}>
+      <canvas ref={canvasRef} onClick={handleClick} className="w-full h-full block" title="Click to preview from here" />
     </div>
   );
 };
