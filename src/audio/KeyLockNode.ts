@@ -17,6 +17,7 @@ export class KeyLockNode extends GainNode {
   private stretch: any = null;
   private ratio = 1;
   private keyLock = true;
+  private shift = 0; // extra semitones, used to match keys
   private engaged = false;
   private timer = 0;
   /** Delay added by the pitch shifter. Unshifted audio is delayed the same, so decks stay in time */
@@ -53,12 +54,13 @@ export class KeyLockNode extends GainNode {
 
   private update() {
     if (!this.stretch) return;
-    const needed = this.keyLock && Math.abs(this.ratio - 1) > UNITY;
+    const correction = this.keyLock && Math.abs(this.ratio - 1) > UNITY ? -12 * Math.log2(this.ratio) : 0;
+    const needed = correction !== 0 || this.shift !== 0;
     const now = this.context.currentTime;
 
     if (needed) {
       window.clearTimeout(this.timer);
-      this.stretch.schedule({ active: true, semitones: -12 * Math.log2(this.ratio), tonalityHz: 8000 });
+      this.stretch.schedule({ active: true, semitones: correction + this.shift, tonalityHz: 8000 });
       if (this.engaged) return;
       this.engaged = true;
       super.connect(this.stretch);
@@ -105,7 +107,10 @@ export class KeyLockNode extends GainNode {
 
   public setQuality(_quality: string) {}
 
-  public setPitchShift(_semitones: number) {}
+  public setPitchShift(semitones: number) {
+    this.shift = semitones;
+    this.update();
+  }
 
   public override connect(destination: any, output?: number, input?: number): any {
     return (this.out.connect as any)(destination, output, input);

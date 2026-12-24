@@ -13,7 +13,8 @@
  * - Zero external dependencies.
  */
 
-import { beatPhase, gridFor } from './beatGrid';
+import { gridFor } from './beatGrid';
+import { entryPoint, nextBar, planMix } from './mixPlan';
 import { Track } from '../types';
 import { audioEngine } from './audioEngine';
 import { getSettings } from '../utils/settings';
@@ -83,6 +84,8 @@ export interface AutomixConfig {
   allowHalfDoubleTempo: boolean;
   /** Minimum outro margin in seconds before end of track to trigger transition if phrase calculation exceeds duration */
   minOutroDurationSeconds: number;
+  /** Shift the next song up or down a little when its key clashes with the playing one */
+  autoKeyMatch: boolean;
   /** Swap bass / low-end frequencies at the 50% transition progress point to prevent phase cancellation */
   autoEqBassSwap: boolean;
   /** Blend songs part by part (drums, bass, melody, vocals) */
@@ -186,10 +189,21 @@ export const DEFAULT_AUTOMIX_CONFIG: AutomixConfig = {
   allowHalfDoubleTempo: true,
   minOutroDurationSeconds: 15,
   autoEqBassSwap: true,
+  autoKeyMatch: true,
   stemMix: 'OFF',
   unloadBuffersAfterPlay: false,
   preCueLeadTimeSeconds: 8,
 };
+
+/** Stretching a song further than this sounds wrong, so such songs get a quick change instead */
+const MAX_STRETCH = 0.1;
+
+/** The Camelot code of a key after moving it by a number of semitones */
+function shiftKey(camelot: string, semitones: number) {
+  const number = parseInt(camelot);
+  if (isNaN(number) || !semitones) return camelot;
+  return `${((((number - 1 + semitones * 7) % 12) + 12) % 12) + 1}${camelot.slice(-1)}`;
+}
 
 // ============================================================================
 // AUTOMIX ENGINE CLASS
@@ -229,6 +243,8 @@ export class AutomixEngine {
   private stemsAsked = new Set<string>();
   private glide: { deckId: DeckId; from: number; start: number } | null = null;
   private pool: Track[] = [];
+  /** Where the coming mix starts in the playing song */
+  private plan: { id: string; start: number; length: number; madeAt: number } | null = null;
 
   // Event Listeners
   private listeners: {
@@ -848,6 +864,7 @@ export class AutomixEngine {
     this.standbyReady = false;
     this.holdAutoMix = false;
     this.glide = null;
+    this.plan = null;
     audioEngine.setEq('A', 0, 0, 0);
     audioEngine.setEq('B', 0, 0, 0);
     this.setCrossfader(this.side(active));
@@ -869,6 +886,7 @@ export class AutomixEngine {
     this.running = false;
     this.standbyReady = false;
     this.glide = null;
+    this.plan = null;
     if (!keepPlaying) {
       for (const id of ['A', 'B', 'C', 'D'] as const) audioEngine.stop(id);
       this.resetDecks();
@@ -908,9 +926,40 @@ export class AutomixEngine {
     this.readyStems();
     if (!this.standbyReady || this.holdAutoMix) return;
 
-    const remaining = (deck.track.duration - audioEngine.getCurrentTime(this.activeDeckId)) / this.rate(this.activeDeckId);
-    const length = this.mixSeconds(this.activeDeckId);
-    if (remaining <= length + 0.2) this.beginMix(Math.max(0.1, Math.min(length, remaining)));
+    const plan = this.currentPlan();
+    if (plan && audioEngine.getCurrentTime(this.activeDeckId) >= plan.start - 0.02) this.startPlanned(plan);
+  }
+
+  private startPlanned(plan: { start: number; length: number }) {
+    const length = this.config.transitionMode === 'CUT' ? 0.1 : plan.length / this.rate(this.activeDeckId);
+    this.plan = null;
+    this.beginMix(Math.max(0.1, length), plan.start);
+  }
+
+  /** The tempo change needed for the next song, or null when the two are too far apart */
+  private tempoFor(from: DeckId, to: DeckId) {
+    const outgoing = audioEngine.getDeck(from).track;
+    const incoming = audioEngine.getDeck(to).track;
+    if (!outgoing || !incoming) return null;
+    const sync = this.calculateBpmSync(gridFor(outgoing).bpm * this.rate(from), gridFor(incoming).bpm);
+    return sync.isCompatible && Math.abs(sync.syncRate - 1) <= MAX_STRETCH ? sync.syncRate : null;
+  }
+
+  private currentPlan() {
+    const out = audioEngine.getDeck(this.activeDeckId).track;
+    const next = audioEngine.getDeck(this.standbyDeckId).track;
+    if (!out || !next) return null;
+    const now = audioEngine.getCurrentTime(this.activeDeckId);
+    const { phraseLengthBars, transitionMode, syncTempo } = this.config;
+    const id = [out.id, next.id, !!out.audioBuffer, !!next.audioBuffer, phraseLengthBars, transitionMode, syncTempo].join('|');
+    const grid = gridFor(out);
+    // Made again after a change of song or setting, or a jump backwards or far ahead
+    if (!this.plan || this.plan.id !== id || now < this.plan.madeAt - 1 || now > this.plan.start + 240 / grid.bpm) {
+      const tooFar = syncTempo && this.tempoFor(this.activeDeckId, this.standbyDeckId) === null;
+      const bars = transitionMode === 'CUT' ? 1 : tooFar ? 2 : phraseLengthBars;
+      this.plan = { id, madeAt: now, ...planMix(grid, now, bars) };
+    }
+    return this.plan;
   }
 
   /** With stem mixing on, gets the stems of this song and the next ones ready ahead of time */
@@ -932,16 +981,7 @@ export class AutomixEngine {
     }
   }
 
-  private mixSeconds(deckId: DeckId): number {
-    const deck = audioEngine.getDeck(deckId);
-    if (this.config.transitionMode === 'CUT' || !deck.track) return 0.1;
-    const rate = this.rate(deckId);
-    const phrase = this.calculatePhraseDuration(deck.track.bpm * rate);
-    // Never spend more than about a third of a song mixing
-    return Math.max(4, Math.min(phrase, (deck.track.duration / rate) * 0.35));
-  }
-
-  /** Mix into the next track now */
+  /** Mix into the next track now: it comes in on the next bar */
   public triggerTransition() {
     if (this.mix) return;
     if (!this.running) {
@@ -952,11 +992,24 @@ export class AutomixEngine {
     const deck = audioEngine.getDeck(this.activeDeckId);
     if (!this.standbyReady || !deck.track) return;
     if (!deck.isPlaying) audioEngine.play(this.activeDeckId);
-    const remaining = (deck.track.duration - audioEngine.getCurrentTime(this.activeDeckId)) / this.rate(this.activeDeckId);
-    this.beginMix(Math.max(0.1, Math.min(this.mixSeconds(this.activeDeckId), remaining)));
+    this.holdAutoMix = false;
+    const plan = this.currentPlan();
+    if (!plan) return;
+    const grid = gridFor(deck.track);
+    const now = audioEngine.getCurrentTime(this.activeDeckId);
+    const start = nextBar(grid, now);
+    // Too close to the end to wait for the bar
+    if (start >= grid.end - 1) {
+      this.plan = null;
+      this.beginMix(Math.max(0.1, (deck.track.duration - now) / this.rate(this.activeDeckId)), now);
+      return;
+    }
+    plan.start = start;
+    plan.length = Math.min(plan.length, grid.end - start);
+    plan.madeAt = now;
   }
 
-  private beginMix(duration: number) {
+  private beginMix(duration: number, mixStart?: number) {
     const from = this.activeDeckId;
     const to = this.standbyDeckId;
     const outgoing = audioEngine.getDeck(from);
@@ -964,30 +1017,34 @@ export class AutomixEngine {
     if (!outgoing.track || !incoming.track) return;
 
     let tempo = 1;
-    let startAt = 0;
     let matched = Math.abs(outgoing.track.bpm * this.rate(from) - incoming.track.bpm) < incoming.track.bpm * 0.02;
-    if (this.config.syncTempo && duration > 0.5) {
-      const outGrid = gridFor(outgoing.track);
-      const inGrid = gridFor(incoming.track);
-      const sync = this.calculateBpmSync(outGrid.bpm * this.rate(from), inGrid.bpm);
-      if (sync.isCompatible) {
-        tempo = sync.syncRate;
-        matched = true;
-        // Begin at the first beat, as far into the beat as the playing song is right now
-        startAt = inGrid.offset + beatPhase(outGrid, audioEngine.getCurrentTime(from)) * (60 / inGrid.bpm);
-      }
+    const synced = this.config.syncTempo && duration > 0.5 ? this.tempoFor(from, to) : null;
+    if (synced !== null) {
+      tempo = synced;
+      matched = true;
     }
+    // Bar one of the new song lands on bar one of the old. If we are a few milliseconds late, it starts that far in
+    const late = mixStart === undefined ? 0 : Math.max(0, audioEngine.getCurrentTime(from) - mixStart) / this.rate(from);
+    const startAt = entryPoint(gridFor(incoming.track)) + late * tempo;
     this.glide = null;
+    this.plan = null;
     audioEngine.crossfaderCurve = this.config.crossfadeCurve;
     audioEngine.setKeyLock(to, this.config.preservePitch);
     audioEngine.setPlaybackRate(to, tempo);
+    // A clashing key is moved up or down by at most two semitones to fit
+    const keyOut = outgoing.track.camelotKey && shiftKey(outgoing.track.camelotKey, outgoing.pitchShiftSemitones);
+    let keyIn = incoming.track.camelotKey;
+    let shift = 0;
+    if (this.config.autoKeyMatch && this.config.preservePitch && matched && duration > 4 && keyOut && keyIn && !this.isHarmonicallyCompatible(keyOut, keyIn)) {
+      shift = [1, -1, 2, -2].find((s) => this.isHarmonicallyCompatible(keyOut, shiftKey(incoming.track!.camelotKey!, s))) ?? 0;
+      keyIn = shiftKey(keyIn, shift);
+    }
+    audioEngine.setPitchShift(to, shift);
     // Part by part blending needs the stems of both songs; without them this is a normal mix
     let stems: StemStyle | null = null;
     if (this.config.stemMix !== 'OFF' && this.config.transitionMode !== 'CUT' && duration > 4
       && audioEngine.hasStems(from, outgoing.track.id) && audioEngine.hasStems(to, incoming.track.id)) {
       const now = audioEngine.getCurrentTime(from);
-      const keyOut = outgoing.track.camelotKey;
-      const keyIn = incoming.track.camelotKey;
       stems = pickStemStyle(this.config.stemMix, {
         tempoMatched: matched,
         keysMatch: !keyOut || !keyIn || this.isHarmonicallyCompatible(keyOut, keyIn),
@@ -1032,7 +1089,7 @@ export class AutomixEngine {
       try {
         if (this.config.transitionMode === 'SMOOTH') audioEngine.applyTransitionPreset('smoothFade', from, duration);
         else if (this.config.transitionMode === 'MASHUP') audioEngine.applyTransitionPreset('reverbTail', from, duration);
-        else if (this.config.transitionMode === 'ECHO') audioEngine.applyTransitionPreset('echoOut', from, duration, { bpm: outgoing.track.bpm });
+        else if (this.config.transitionMode === 'ECHO') audioEngine.applyTransitionPreset('echoOut', from, duration, { bpm: outgoing.track.bpm * this.rate(from) });
       } catch (e) {
         console.warn('[AutomixEngine] Failed to apply transition effect preset:', e);
       }

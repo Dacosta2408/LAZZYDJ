@@ -412,6 +412,8 @@ class AudioEngine {
     deck.playbackRate = 1.0;
     deck.ended = false;
     deck.loop = null;
+    deck.pitchShiftSemitones = 0;
+    deck.timeStretchNode.setPitchShift(0);
 
     // Songs added earlier only had a rough BPM
     if (loadedTrack.audioBuffer && loadedTrack.source === 'local') {

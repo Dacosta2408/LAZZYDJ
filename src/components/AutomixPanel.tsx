@@ -169,6 +169,7 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
           <label><input type="checkbox" checked={config.preservePitch} onChange={(e) => updateConfig({ preservePitch: e.target.checked })} />Key lock</label>
           <label><input type="checkbox" checked={config.autoEqBassSwap} onChange={(e) => updateConfig({ autoEqBassSwap: e.target.checked })} />Swap bass halfway</label>
           <label><input type="checkbox" checked={config.harmonicMixing} onChange={(e) => updateConfig({ harmonicMixing: e.target.checked })} />Prefer matching keys</label>
+          <label><input type="checkbox" checked={config.autoKeyMatch} onChange={(e) => updateConfig({ autoKeyMatch: e.target.checked })} />Auto key match</label>
           <button id="btn-auto-effects" className={`dk-btn ${autoEffects ? 'dk-on' : ''}`} style={{ height: 30, padding: '0 12px' }} onClick={() => updateSettings({ autoEffects: !autoEffects })} aria-pressed={autoEffects} title="Adds a random effect during each Smooth, Mashup or Echo mix"><Wand2 />AUTO EFFECTS: {autoEffects ? 'ON' : 'OFF'}</button>
         </div>
       )}
