@@ -561,6 +561,28 @@ class AudioEngine {
     }
   }
 
+  /** Slows every playing deck to a stop, like a turntable switched off. Press play to carry on. */
+  public brake(seconds: number) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    for (const id of ['A', 'B', 'C', 'D'] as const) {
+      const deck = this.getDeck(id);
+      const source = deck.source;
+      if (!deck.isPlaying || !source) continue;
+      const rate = deck.playbackRate * deck.timeStretchRatio;
+      const from = this.getCurrentTime(id);
+      source.playbackRate.cancelScheduledValues(ctx.currentTime);
+      source.playbackRate.setValueAtTime(rate, ctx.currentTime);
+      source.playbackRate.linearRampToValueAtTime(0.01, ctx.currentTime + seconds);
+      window.setTimeout(() => {
+        // Leave it alone if the deck was stopped or restarted meanwhile
+        if (deck.source !== source) return;
+        this.pause(id);
+        deck.pauseOffset = Math.min(deck.track?.duration ?? 0, from + (rate * seconds) / 2);
+      }, seconds * 1000);
+    }
+  }
+
   public unload(deckId: 'A' | 'B' | 'C' | 'D') {
     const deck = this.getDeck(deckId);
     this.stop(deckId);

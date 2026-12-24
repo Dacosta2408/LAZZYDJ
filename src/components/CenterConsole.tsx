@@ -52,6 +52,20 @@ export const CenterConsole: React.FC<CenterConsoleProps> = (props) => {
     props.onCrossfaderChange(Math.abs(value) < 0.04 ? 0 : value);
   };
 
+  const [page, setPage] = useState(0);
+  const shown = FX_LIST.slice(page * 8, page * 8 + 8);
+  const hiddenOn = FX_LIST.some((fx) => fxOn.includes(fx.name) && !shown.includes(fx));
+
+  // Brake is a one-off: the music winds down and stops. With echo, the last beat rings on.
+  const brake = (withEcho: boolean) => {
+    const beat = 60 / tempo;
+    if (withEcho && !fxOn.includes('echo')) {
+      audioEngine.fx?.set('echo', true, tempo);
+      window.setTimeout(() => audioEngine.fx?.set('echo', false, tempo), beat * 6000);
+    }
+    audioEngine.brake(beat * 2);
+  };
+
   const toggleFx = (name: FxName) => {
     const on = !fxOn.includes(name);
     audioEngine.fx?.set(name, on, tempo);
@@ -151,10 +165,21 @@ export const CenterConsole: React.FC<CenterConsoleProps> = (props) => {
         />
       </div>
 
+      <div className="cc-pages" role="group" aria-label="Effect page">
+        {[0, 1].map((n) => (
+          <button key={n} id={`fx-page-${n + 1}`} className={`${page === n ? 'is-page' : ''} ${page !== n && hiddenOn ? 'has-on' : ''}`} onClick={() => setPage(n)} aria-pressed={page === n}>EFFECTS {n + 1}</button>
+        ))}
+      </div>
       <div className="cc-fx">
-        {FX_LIST.map((fx) => (
+        {shown.map((fx) => (
           <button key={fx.name} id={`fx-${fx.name}`} className={`dk-btn ${fxOn.includes(fx.name) ? 'dk-on' : ''}`} onClick={() => toggleFx(fx.name)} aria-pressed={fxOn.includes(fx.name)} title={`${fx.label}: click to turn on, click again to turn off`}>{fx.label}</button>
         ))}
+        {page === 1 && (
+          <>
+            <button id="fx-brake" className="dk-btn" onClick={() => brake(false)} title="The music winds down and stops. Press play to carry on">BRAKE</button>
+            <button id="fx-echobrake" className="dk-btn" onClick={() => brake(true)} title="Brake with an echo tail">ECHO BRAKE</button>
+          </>
+        )}
       </div>
       <div className="cc-row">
         <button className="dk-btn" onClick={() => props.onCloneDeck('A', 'B')} title="Copy the song and position from deck 1 to deck 2 (deck 2 must be stopped)">1 → 2</button>

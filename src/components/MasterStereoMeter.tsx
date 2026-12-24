@@ -45,7 +45,7 @@ export const MasterStereoMeter: React.FC<MasterStereoMeterProps> = ({
 
   // Clip latch detection (latches for 800ms)
   useEffect(() => {
-    if (isClipping || levelLeft >= 0.96 || levelRight >= 0.96) {
+    if (isClipping) {
       setIsClipLatched(true);
       if (clipTimerRef.current) {
         window.clearTimeout(clipTimerRef.current);

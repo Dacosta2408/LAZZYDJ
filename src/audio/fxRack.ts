@@ -1,6 +1,8 @@
 // Master effects that stay on until they are switched off again.
 
-export type FxName = 'echo' | 'reverb' | 'flanger' | 'phaser' | 'gate' | 'filter' | 'crush' | 'build';
+export type FxName =
+  | 'echo' | 'reverb' | 'flanger' | 'phaser' | 'gate' | 'filter' | 'crush' | 'build'
+  | 'delay' | 'pingpong' | 'tremolo' | 'distort' | 'looper' | 'noise';
 
 export const FX_LIST: Array<{ name: FxName; label: string }> = [
   { name: 'echo', label: 'ECHO' },
@@ -11,6 +13,12 @@ export const FX_LIST: Array<{ name: FxName; label: string }> = [
   { name: 'filter', label: 'FILTER' },
   { name: 'crush', label: 'CRUSH' },
   { name: 'build', label: 'BUILD' },
+  { name: 'delay', label: 'DELAY' },
+  { name: 'pingpong', label: 'PING PONG' },
+  { name: 'tremolo', label: 'TREMOLO' },
+  { name: 'distort', label: 'DISTORT' },
+  { name: 'looper', label: 'LOOPER' },
+  { name: 'noise', label: 'NOISE' },
 ];
 
 interface Unit {
@@ -52,7 +60,7 @@ export class FxRack {
       this.active.set(name, this.build(name, 60 / Math.max(60, bpm || 120)));
     }
     // Effects that change the whole sound turn the clean signal down
-    const inserts: FxName[] = ['filter', 'gate', 'crush', 'build'];
+    const inserts: FxName[] = ['filter', 'gate', 'crush', 'build', 'tremolo', 'distort', 'looper'];
     const clean = inserts.some((fx) => this.active.has(fx)) ? 0 : 1;
     this.dry.gain.setTargetAtTime(clean, this.ctx.currentTime, 0.02);
   }
@@ -144,6 +152,67 @@ export class FxRack {
       shaper.curve = curve;
       send.connect(shaper);
       shaper.connect(ret);
+    } else if (name === 'delay') {
+      const delay = make(ctx.createDelay(4));
+      delay.delayTime.value = beat / 2;
+      const feedback = gain(0.4);
+      send.connect(delay);
+      delay.connect(feedback);
+      feedback.connect(delay);
+      delay.connect(ret);
+    } else if (name === 'pingpong') {
+      // Repeats bounce from left to right
+      const left = make(ctx.createDelay(4));
+      const right = make(ctx.createDelay(4));
+      left.delayTime.value = right.delayTime.value = beat * 0.75;
+      const toRight = gain(0.6);
+      const toLeft = gain(0.6);
+      const sides = make(ctx.createChannelMerger(2));
+      send.connect(left);
+      left.connect(sides, 0, 0);
+      left.connect(toRight);
+      toRight.connect(right);
+      right.connect(sides, 0, 1);
+      right.connect(toLeft);
+      toLeft.connect(left);
+      sides.connect(ret);
+    } else if (name === 'tremolo') {
+      const wobble = gain(0.55);
+      lfo(2 / beat, 0.45, wobble.gain);
+      send.connect(wobble);
+      wobble.connect(ret);
+    } else if (name === 'distort') {
+      const shaper = make(ctx.createWaveShaper());
+      const curve = new Float32Array(4096);
+      for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / (curve.length - 1)) * 2 - 1) * 6);
+      shaper.curve = curve;
+      shaper.oversample = '4x';
+      send.connect(shaper);
+      shaper.connect(ret);
+    } else if (name === 'looper') {
+      // Holds the beat that starts now and keeps repeating it
+      const delay = make(ctx.createDelay(4));
+      delay.delayTime.value = beat;
+      const feedback = gain(1);
+      send.connect(ret);
+      send.connect(delay);
+      delay.connect(feedback);
+      feedback.connect(delay);
+      delay.connect(ret);
+    } else if (name === 'noise') {
+      // A rising wash of noise over the music, every 8 beats
+      const noise = make(ctx.createBufferSource());
+      noise.buffer = this.noiseBuffer();
+      noise.loop = true;
+      const band = make(ctx.createBiquadFilter());
+      band.type = 'bandpass';
+      band.Q.value = 2;
+      band.frequency.value = 4200;
+      lfo(1 / (beat * 8), 3900, band.frequency, 'sawtooth');
+      noise.connect(band);
+      band.connect(ret);
+      noise.start();
+      sources.push(noise);
     } else {
       // Build: the bass is swept away over 16 beats
       const filter = make(ctx.createBiquadFilter());
@@ -155,13 +224,24 @@ export class FxRack {
       filter.connect(ret);
     }
 
-    const level = { echo: 0.7, reverb: 0.6, flanger: 0.8, phaser: 0.9, gate: 1, filter: 0.9, crush: 0.8, build: 1 }[name];
-    send.gain.setTargetAtTime(1, ctx.currentTime, 0.01);
-    ret.gain.setTargetAtTime(level, ctx.currentTime, 0.02);
+    const level = {
+      echo: 0.7, reverb: 0.6, flanger: 0.8, phaser: 0.9, gate: 1, filter: 0.9, crush: 0.8, build: 1,
+      delay: 0.6, pingpong: 0.6, tremolo: 1, distort: 0.3, looper: 1, noise: 0.3,
+    }[name];
+    if (name === 'looper') {
+      // Only the first beat goes in
+      send.gain.setValueAtTime(1, ctx.currentTime);
+      send.gain.setValueAtTime(0, ctx.currentTime + beat);
+      ret.gain.setValueAtTime(level, ctx.currentTime);
+    } else {
+      send.gain.setTargetAtTime(1, ctx.currentTime, 0.01);
+      ret.gain.setTargetAtTime(level, ctx.currentTime, 0.02);
+    }
 
     return {
       stop: () => {
         const now = ctx.currentTime;
+        send.gain.cancelScheduledValues(now);
         send.gain.setTargetAtTime(0, now, 0.02);
         ret.gain.setTargetAtTime(0, now, 0.08);
         window.setTimeout(() => {
@@ -171,6 +251,16 @@ export class FxRack {
         }, 600);
       },
     };
+  }
+
+  private noise: AudioBuffer | null = null;
+
+  private noiseBuffer() {
+    if (this.noise) return this.noise;
+    this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate * 2, this.ctx.sampleRate);
+    const data = this.noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    return this.noise;
   }
 
   private roomImpulse() {
