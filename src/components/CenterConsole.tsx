@@ -1,8 +1,9 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../audio/audioEngine';
 import { gridFor } from '../audio/beatGrid';
+import { FX_LIST, FxName } from '../audio/fxRack';
 import { DeckState } from '../types';
-import { DECK_COLOR, DECK_NUMBER, DeckId, peakBetween, peaksFor, rainbow, useAnimatedCanvas } from './waveform';
+import { DECK_COLOR, DECK_NUMBER, DeckId, drawWave, levelBetween, peaksFor, useAnimatedCanvas, waveStep } from './waveform';
 
 interface CenterConsoleProps {
   decks: DeckState[];
@@ -17,24 +18,54 @@ interface CenterConsoleProps {
 }
 
 const SECONDS_SHOWN = 6;
-const FX = [
-  { preset: 'echoOut', label: 'ECHO' },
-  { preset: 'reverbTail', label: 'REVERB' },
-  { preset: 'buildUp', label: 'BUILD' },
-] as const;
+const TICKS = Array.from({ length: 11 }, (_, i) => i);
 
 export const CenterConsole: React.FC<CenterConsoleProps> = (props) => {
-  const { decks } = props;
-  const [activeFx, setActiveFx] = useState<string | null>(null);
-  const fxTimer = useRef(0);
+  const { decks, crossfader } = props;
+  const [fxOn, setFxOn] = useState<FxName[]>(() => FX_LIST.map((fx) => fx.name).filter((name) => audioEngine.fx?.isOn(name)));
   const drag = useRef<{ y: number; deckId: DeckId } | null>(null);
+  const fadeTimer = useRef(0);
   const columns = [...decks].sort((a, b) => (a.deckId < b.deckId ? -1 : 1));
+  const tempo = (decks.find((d) => d.isPlaying) ?? decks[0])?.bpm || 120;
+
+  const stopFade = () => window.clearInterval(fadeTimer.current);
+  useEffect(() => stopFade, []);
+
+  // Move the crossfader smoothly to one side over 8 beats
+  const fadeTo = (target: number) => {
+    stopFade();
+    const from = crossfader;
+    const length = (8 * 60000) / tempo;
+    const started = performance.now();
+    fadeTimer.current = window.setInterval(() => {
+      const p = Math.min(1, (performance.now() - started) / length);
+      props.onCrossfaderChange(from + (target - from) * p);
+      if (p >= 1) stopFade();
+    }, 30);
+  };
+
+  const moveCrossfader = (value: number) => {
+    stopFade();
+    // Snap to the middle when close to it
+    props.onCrossfaderChange(Math.abs(value) < 0.04 ? 0 : value);
+  };
+
+  const toggleFx = (name: FxName) => {
+    const on = !fxOn.includes(name);
+    audioEngine.fx?.set(name, on, tempo);
+    setFxOn((list) => (on ? [...list, name] : list.filter((n) => n !== name)));
+  };
+
+  const allFxOff = () => {
+    audioEngine.fx?.allOff();
+    audioEngine.resetEffects();
+    setFxOn([]);
+  };
 
   const canvasRef = useAnimatedCanvas((ctx, width, height) => {
     const column = width / columns.length;
     const middle = height / 2;
     const perSecond = height / SECONDS_SHOWN;
-    const gradient = rainbow(ctx, 0, 0, 0, height);
 
     columns.forEach((deck, index) => {
       const left = index * column;
@@ -56,25 +87,22 @@ export const CenterConsole: React.FC<CenterConsoleProps> = (props) => {
         ctx.fillRect(left, yAt(live.loop.start), column, yAt(live.loop.end) - yAt(live.loop.start));
       }
 
-      ctx.fillStyle = gradient;
-      for (let y = 0; y < height; y += 3) {
-        const amp = peakBetween(peaks, timeAt(y), timeAt(y + 3));
-        if (!amp) continue;
-        const w = Math.max(2, amp * (column - 10));
-        ctx.fillRect(center - w / 2, y, w, 2);
+      // Bars stay attached to the song, so they glide instead of flickering
+      const span = (waveStep() / perSecond) * rate;
+      const bars: Array<[number, number]> = [];
+      for (let i = Math.floor(timeAt(0) / span); i * span < timeAt(height); i++) {
+        const amp = levelBetween(peaks, i * span, (i + 1) * span);
+        if (amp) bars.push([yAt(i * span), amp]);
       }
-
+      drawWave(ctx, bars, { center, size: column - 8, from: 0, to: height, vertical: true });
+      // A thin line at the start of every bar
       const grid = gridFor(track);
-      const beat = 60 / grid.bpm;
-      ctx.font = 'bold 10px sans-serif';
-      ctx.textAlign = 'left';
-      for (let n = Math.ceil((timeAt(0) - grid.offset) / beat); grid.offset + n * beat < timeAt(height); n++) {
-        const y = yAt(grid.offset + n * beat);
-        const bar = n % 4 === 0;
-        ctx.fillStyle = bar ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.25)';
-        ctx.fillRect(left + 1, y, bar ? column - 2 : 7, 1);
-        ctx.fillRect(left + column - 8, y, 7, 1);
-        if (bar && n >= 0) ctx.fillText(String(n / 4 + 1), left + 4, y - 2);
+      const bar = (60 / grid.bpm) * 4;
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      for (let n = Math.ceil((timeAt(0) - grid.offset) / bar); grid.offset + n * bar < timeAt(height); n++) {
+        const y = yAt(grid.offset + n * bar);
+        ctx.fillRect(left + 1, y, 6, 1);
+        ctx.fillRect(left + column - 7, y, 6, 1);
       }
 
       deck.hotCues.forEach((cue) => {
@@ -93,21 +121,12 @@ export const CenterConsole: React.FC<CenterConsoleProps> = (props) => {
     return columns[Math.min(columns.length - 1, Math.floor(((e.clientX - r.left) / r.width) * columns.length))].deckId;
   };
 
-  const triggerFx = (preset: (typeof FX)[number]['preset']) => {
-    window.clearTimeout(fxTimer.current);
-    setActiveFx(preset);
-    audioEngine.applyTransitionPreset(preset, 'master', 3);
-    fxTimer.current = window.setTimeout(() => setActiveFx(null), 3000);
-  };
-
-  const resetFx = () => {
-    window.clearTimeout(fxTimer.current);
-    setActiveFx(null);
-    audioEngine.resetEffects();
-  };
+  const four = columns.length > 2;
+  const leftName = four ? '1 + 3' : 'DECK 1';
+  const rightName = four ? '2 + 4' : 'DECK 2';
 
   return (
-    <div className="cc" id="center-console">
+    <div className={`cc ${four ? '' : 'cc--two'}`} id="center-console">
       <div className="cc-labels">
         {columns.map((deck) => (
           <span key={deck.deckId} style={{ color: DECK_COLOR[deck.deckId] }}>{DECK_NUMBER[deck.deckId]}</span>
@@ -130,28 +149,42 @@ export const CenterConsole: React.FC<CenterConsoleProps> = (props) => {
         />
       </div>
 
-      <div className="cc-row cc-fx">
-        {FX.map((fx) => (
-          <button key={fx.preset} className={`dk-btn ${activeFx === fx.preset ? 'dk-on' : ''}`} onClick={() => triggerFx(fx.preset)} title={`${fx.label} effect for 3 seconds`}>{fx.label}</button>
+      <div className="cc-fx">
+        {FX_LIST.map((fx) => (
+          <button key={fx.name} id={`fx-${fx.name}`} className={`dk-btn ${fxOn.includes(fx.name) ? 'dk-on' : ''}`} onClick={() => toggleFx(fx.name)} aria-pressed={fxOn.includes(fx.name)} title={`${fx.label}: click to turn on, click again to turn off`}>{fx.label}</button>
         ))}
-        <button className="dk-btn" onClick={resetFx} title="Turn off all effects">RESET</button>
       </div>
       <div className="cc-row">
         <button className="dk-btn" onClick={() => props.onCloneDeck('A', 'B')} title="Copy the song and position from deck 1 to deck 2 (deck 2 must be stopped)">1 → 2</button>
         <button id="btn-mix-now" className="dk-btn cc-mix" onClick={props.onMixNow} title="Start auto mix, or mix to the next song now">MIX NOW</button>
+        <button className="dk-btn" onClick={allFxOff} title="Turn off every effect">FX OFF</button>
         <button className="dk-btn" onClick={() => props.onCloneDeck('B', 'A')} title="Copy the song and position from deck 2 to deck 1 (deck 1 must be stopped)">1 ← 2</button>
       </div>
 
-      <label className="cc-slider">
-        <span>L</span>
-        <input id="crossfader" type="range" min={-1} max={1} step={0.01} value={props.crossfader} onChange={(e) => props.onCrossfaderChange(parseFloat(e.target.value))} onDoubleClick={() => props.onCrossfaderChange(0)} aria-label="Crossfader" title="Crossfader. Double-click to center" />
-        <span>R</span>
-      </label>
-      <label className="cc-slider">
-        <span>MASTER</span>
-        <input id="console-master" type="range" min={0} max={1} step={0.01} value={props.masterVolume} onChange={(e) => props.onMasterVolumeChange(parseFloat(e.target.value))} aria-label="Master volume" />
-        <span className={props.masterVu.isClipping ? 'cc-clip' : ''}>{Math.round(props.masterVolume * 100)}</span>
-      </label>
+      <div className="cc-manual">
+        <div className="cc-title">MANUAL MIX</div>
+        <div className="cc-xfader">
+          <div className="cc-ticks" aria-hidden="true">
+            {TICKS.map((i) => <i key={i} className={i === 5 ? 'cc-tick-mid' : ''} />)}
+          </div>
+          <input id="crossfader" type="range" min={-1} max={1} step={0.01} value={crossfader} onChange={(e) => moveCrossfader(parseFloat(e.target.value))} onDoubleClick={() => moveCrossfader(0)} aria-label="Crossfader" title="Crossfader. Double-click to center" />
+        </div>
+        <div className="cc-ends">
+          <span style={{ color: DECK_COLOR.A }}>{leftName}</span>
+          <span>CENTER</span>
+          <span style={{ color: DECK_COLOR.B }}>{rightName}</span>
+        </div>
+        <div className="cc-row">
+          <button id="btn-fade-left" className="dk-btn" onClick={() => fadeTo(-1)} title={`Fade smoothly to ${leftName} over 8 beats`}>◀ FADE</button>
+          <button id="btn-xfader-center" className="dk-btn" onClick={() => moveCrossfader(0)} title="Put the crossfader in the middle">CENTER</button>
+          <button id="btn-fade-right" className="dk-btn" onClick={() => fadeTo(1)} title={`Fade smoothly to ${rightName} over 8 beats`}>FADE ▶</button>
+        </div>
+        <label className="cc-slider">
+          <span>MASTER</span>
+          <input id="console-master" type="range" min={0} max={1} step={0.01} value={props.masterVolume} onChange={(e) => props.onMasterVolumeChange(parseFloat(e.target.value))} aria-label="Master volume" />
+          <span className={props.masterVu.isClipping ? 'cc-clip' : ''}>{Math.round(props.masterVolume * 100)}</span>
+        </label>
+      </div>
     </div>
   );
 };

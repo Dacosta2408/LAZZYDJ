@@ -7,8 +7,9 @@ import {
   TimeStretchNode,
   TimeStretchOptions,
   TimeStretchQuality,
-  registerTimeStretchWorklet,
 } from './TimeStretchNode';
+import { KeyLockNode } from './KeyLockNode';
+import { FxRack } from './fxRack';
 import {
   EffectChain,
   EffectsManager,
@@ -37,7 +38,7 @@ interface DeckAudioNodes {
   loop?: { start: number; end: number } | null;
 
   // Time-Stretching & Key Lock
-  timeStretchNode: TimeStretchNode;
+  timeStretchNode: KeyLockNode;
   timeStretchRatio: number;
   targetBpm: number | null;
   timeStretchQuality: TimeStretchQuality;
@@ -76,6 +77,7 @@ class AudioEngine {
   private masterAnalyserData: Uint8Array | null = null;
 
   public masterEffectChain: EffectChain | null = null;
+  public fx: FxRack | null = null;
   public effectsManager: EffectsManager = effectsManager;
 
   public deckA!: DeckAudioNodes;
@@ -136,15 +138,13 @@ class AudioEngine {
     this.masterEffectChain = this.effectsManager.masterChain!;
 
     // Master bus routing: masterGain -> masterEffectChain -> limiter -> masterAnalyser -> destination
-    this.masterGain.connect(this.masterEffectChain.input);
+    this.fx = new FxRack(this.ctx);
+    this.masterGain.connect(this.fx.input);
+    this.fx.output.connect(this.masterEffectChain.input);
     this.masterEffectChain.output.connect(this.limiter);
     this.limiter.connect(this.masterAnalyser);
     this.masterAnalyser.connect(this.ctx.destination);
 
-    // Register TimeStretch AudioWorklet in the background
-    registerTimeStretchWorklet(this.ctx).catch((err) => {
-      console.warn('[AudioEngine] TimeStretch worklet registration skipped:', err);
-    });
 
     // Initialize Decks A, B, C, and D
     this.deckA = this.createDeckNodes('A');
@@ -267,10 +267,7 @@ class AudioEngine {
 
     // Time-stretching & Key Lock node
     // Audio Graph: Source -> TimeStretchNode -> Stems Filters -> EQ -> Sweep Filters -> Deck Gain -> Fader Gain -> Analyser -> Master Gain
-    const timeStretchNode = new TimeStretchNode(ctx, 1.0, {
-      quality: 'balanced',
-      keyLock: true,
-    });
+    const timeStretchNode = new KeyLockNode(ctx);
 
     // Songs play clean. The stem filters stay unconnected until real stem separation exists.
     timeStretchNode.connect(eqLow);

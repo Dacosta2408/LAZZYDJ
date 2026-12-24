@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Play, Pause, SkipBack, SkipForward, X, Plus, Music, ArrowUpFromLine, RotateCcw } from 'lucide-react';
 import { DeckState } from '../types';
 import { HOT_CUE_COLORS } from '../utils/cueStore';
-import { DECK_COLOR, DECK_NUMBER, rainbow, useAnimatedCanvas } from './waveform';
+import { DECK_COLOR, DECK_NUMBER, drawWave, levelBetween, peaksFor, useAnimatedCanvas, waveStep } from './waveform';
 
 export interface DeckProps {
   deck: DeckState;
@@ -53,18 +53,23 @@ export const Deck: React.FC<DeckProps> = (props) => {
 
   const overview = useAnimatedCanvas((ctx, width, height) => {
     if (!track) return;
-    const data = track.waveformData ?? [];
-    const top = Math.max(0.01, ...data);
-    const bars = Math.floor(width / 4);
+    const peaks = track.audioBuffer ? peaksFor(track.audioBuffer) : null;
+    const saved = track.waveformData ?? [];
+    const top = Math.max(0.01, ...saved);
+    const step = waveStep();
+    const count = Math.floor(width / step);
     const played = (time / duration) * width;
-    ctx.fillStyle = rainbow(ctx, 0, 0, width, 0);
-    for (let i = 0; i < bars; i++) {
-      const amp = (data[Math.floor((i / bars) * data.length)] ?? 0) / top;
-      const h = Math.max(2, amp * height);
-      ctx.globalAlpha = i * 4 < played ? 0.35 : 1;
-      ctx.fillRect(i * 4, (height - h) / 2, 3, h);
+    const bars: Array<[number, number]> = [];
+    for (let i = 0; i < count; i++) {
+      const amp = peaks
+        ? levelBetween(peaks, (i / count) * duration, ((i + 1) / count) * duration)
+        : (saved[Math.floor((i / count) * saved.length)] ?? 0) / top;
+      bars.push([i * step, amp]);
     }
-    ctx.globalAlpha = 1;
+    drawWave(ctx, bars, { center: height / 2, size: height, from: 0, to: width });
+    // Dim the part already played
+    ctx.fillStyle = 'rgba(12, 17, 27, 0.6)';
+    ctx.fillRect(0, 0, played, height);
     const x = (t: number) => (t / duration) * width;
     if (deck.loopActive) {
       ctx.fillStyle = 'rgba(74, 222, 128, 0.4)';
@@ -197,10 +202,19 @@ export const Deck: React.FC<DeckProps> = (props) => {
           </div>
         </div>
 
-        <div className="dk-fader">
+        <div className="dk-fader dk-fader--tempo">
           <span>TEMPO</span>
-          <input id={`deck-${key}-tempo-slider`} className="dk-slider" type="range" min={-shownRange} max={shownRange} step={0.1} value={deck.tempoPitch} onChange={(e) => props.onPitchChange(parseFloat(e.target.value))} onDoubleClick={() => props.onPitchChange(0)} disabled={!track} title="Tempo. Double-click to reset" aria-label={`Deck ${DECK_NUMBER[id]} tempo`} />
-          <button className="dk-btn" onClick={() => props.onPitchChange(0)} disabled={!track} title="Reset tempo">0</button>
+          <div className="dk-tempo">
+            <div className="dk-scale" aria-hidden="true">
+              {Array.from({ length: 17 }, (_, i) => (
+                <i key={i} className={i === 8 ? 'dk-tick-mid' : i % 4 === 0 ? 'dk-tick-big' : ''}>
+                  {i === 0 ? `+${shownRange}` : i === 8 ? '0' : i === 16 ? `−${shownRange}` : ''}
+                </i>
+              ))}
+            </div>
+            <input id={`deck-${key}-tempo-slider`} className="dk-slider" type="range" min={-shownRange} max={shownRange} step={0.1} value={deck.tempoPitch} onChange={(e) => { const value = parseFloat(e.target.value); props.onPitchChange(Math.abs(value) < shownRange * 0.025 ? 0 : value); }} onDoubleClick={() => props.onPitchChange(0)} disabled={!track} title="Tempo. Double-click to reset" aria-label={`Deck ${DECK_NUMBER[id]} tempo`} />
+          </div>
+          <button id={`deck-${key}-tempo-reset`} className="dk-btn dk-reset" onClick={() => props.onPitchChange(0)} disabled={!track || Math.abs(deck.tempoPitch) < 0.05} title="Put the tempo back to the song's own speed">RESET</button>
         </div>
 
         <div className="dk-fader">

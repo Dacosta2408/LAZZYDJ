@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ChevronDown, ChevronUp, Database } from 'lucide-react';
 
-const STORAGE_KEY = 'lazzydj.workspace.deckHeight.v3';
+const STORAGE_KEY = 'lazzydj.workspace.deckHeight.v4';
 export const MIN_DECK_HEIGHT = 180;
 export const MIN_LIBRARY_HEIGHT = 160;
 export const SPLITTER_HEIGHT = 8;
@@ -63,7 +63,7 @@ export function useWorkspaceSplitter(options: UseWorkspaceSplitterOptions = {}) 
   const computeLimits = useCallback((h: number) => {
     // Safe dynamic minimums: don't let minDeck or minLibrary exceed 35% of h on very short screens
     const safeMinDeck = Math.min(minDeck, Math.max(140, Math.floor(h * 0.28)));
-    const safeMinLibrary = Math.min(minLibrary, Math.max(160, Math.floor(h * 0.28)));
+    const safeMinLibrary = Math.min(minLibrary, Math.max(160, Math.floor(h * 0.46)));
     const maxH = Math.max(safeMinDeck, h - splitterH - safeMinLibrary);
     return { safeMinDeck, safeMinLibrary, maxH };
   }, [minDeck, minLibrary, splitterH]);

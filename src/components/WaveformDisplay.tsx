@@ -1,9 +1,9 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { audioEngine } from '../audio/audioEngine';
 import { gridFor } from '../audio/beatGrid';
 import { AutoMixConfig, DeckState } from '../types';
-import { DECK_COLOR, DECK_NUMBER, peakBetween, peaksFor, rainbow, useAnimatedCanvas } from './waveform';
+import { DECK_COLOR, DECK_NUMBER, WaveStyle, drawWave, getWaveStyle, levelBetween, peaksFor, setWaveStyle, useAnimatedCanvas, waveStep } from './waveform';
 
 interface WaveformDisplayProps {
   decks: DeckState[];
@@ -31,19 +31,20 @@ const Lane: React.FC<{ deck: DeckState; height: number }> = ({ deck, height }) =
       ctx.fillStyle = 'rgba(74, 222, 128, 0.2)';
       ctx.fillRect(xAt(live.loop.start), 0, xAt(live.loop.end) - xAt(live.loop.start), h);
     }
-    ctx.fillStyle = rainbow(ctx, 0, 0, width, 0);
-    for (let x = 0; x < width; x += 4) {
-      const amp = peakBetween(peaks, timeAt(x), timeAt(x + 4));
-      if (!amp) continue;
-      const bar = Math.max(2, amp * (h - 4));
-      ctx.fillRect(x, (h - bar) / 2, 3, bar);
+    // Bars stay attached to the song, so they glide instead of flickering
+    const span = (waveStep() / perSecond) * rate;
+    const bars: Array<[number, number]> = [];
+    for (let i = Math.floor(timeAt(0) / span); i * span < timeAt(width); i++) {
+      const amp = levelBetween(peaks, i * span, (i + 1) * span);
+      if (amp) bars.push([xAt(i * span), amp]);
     }
+    drawWave(ctx, bars, { center: h / 2, size: h - 2, from: 0, to: width });
+    // A short mark at the start of every bar of music
     const grid = gridFor(track);
-    const beat = 60 / grid.bpm;
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
-    for (let n = Math.ceil((timeAt(0) - grid.offset) / beat); grid.offset + n * beat < timeAt(width); n++) {
-      const x = xAt(grid.offset + n * beat);
-      ctx.fillRect(x, 0, 1, n % 4 === 0 ? 7 : 3);
+    const bar = (60 / grid.bpm) * 4;
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    for (let n = Math.ceil((timeAt(0) - grid.offset) / bar); grid.offset + n * bar < timeAt(width); n++) {
+      ctx.fillRect(xAt(grid.offset + n * bar), h - 5, 1, 5);
     }
     deck.hotCues.forEach((cue) => {
       if (!cue) return;
@@ -94,17 +95,31 @@ const Lane: React.FC<{ deck: DeckState; height: number }> = ({ deck, height }) =
   );
 };
 
-export const WaveformDisplay: React.FC<WaveformDisplayProps> = ({ decks, automix, isVisible = true, onToggleVisible }) => (
+export const WaveformDisplay: React.FC<WaveformDisplayProps> = ({ decks, automix, isVisible = true, onToggleVisible }) => {
+  const [style, setStyle] = useState<WaveStyle>(getWaveStyle);
+  const nextStyle = () => {
+    const next: WaveStyle = style === 'glow' ? 'spikes' : 'glow';
+    setWaveStyle(next);
+    setStyle(next);
+  };
+
+  return (
   <div id="master-waveform-container" className={`wf ${isVisible ? '' : 'wf--hidden'}`}>
-    {isVisible && decks.map((deck) => <Lane key={deck.deckId} deck={deck} height={decks.length > 2 ? 24 : 34} />)}
+    {isVisible && decks.map((deck) => <Lane key={deck.deckId} deck={deck} height={decks.length > 2 ? 28 : 44} />)}
     {isVisible && automix.activeTransition && (
       <div className="wf-banner">AUTOMIX: mixing, {Math.round((1 - automix.transitionProgress) * automix.transitionBeats)} beats left</div>
     )}
+    <div className="wf-tools">
+      <button id="btn-wave-style" className="dk-btn wf-toggle" onClick={nextStyle} title="Switch between the two waveform looks">
+        <span>STYLE: {style === 'glow' ? 'GLOW' : 'SPIKES'}</span>
+      </button>
     {onToggleVisible && (
       <button id={isVisible ? 'btn-toggle-waveforms-hide' : 'btn-toggle-waveforms-show'} className="dk-btn wf-toggle" onClick={onToggleVisible} title={isVisible ? 'Hide the top waveforms' : 'Show the top waveforms'}>
         {isVisible ? <EyeOff /> : <Eye />}
         <span>{isVisible ? 'HIDE' : 'SHOW WAVEFORMS'}</span>
       </button>
     )}
+    </div>
   </div>
-);
+  );
+};

@@ -13,7 +13,7 @@ import { Deck } from './components/Deck';
 import { CenterConsole } from './components/CenterConsole';
 import { DECK_COLOR, DeckId } from './components/waveform';
 import { loadCues, makeHotCue, saveCues } from './utils/cueStore';
-import { gridFor } from './audio/beatGrid';
+import { beatPhase, gridFor } from './audio/beatGrid';
 import { LibraryManager } from './components/LibraryManager';
 import { MiniTransitionMode, MiniAutomixState } from './components/MiniController';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
@@ -319,33 +319,70 @@ export default function App() {
     return loaded.find((id) => audioEngine.getDeck(id).isPlaying) ?? loaded[0];
   }, []);
 
+  // Set the tempo of a deck to that of the deck it follows
+  const matchTempo = useCallback((deckId: DeckId, masterId: DeckId) => {
+    const live = audioEngine.getDeck(deckId);
+    const master = audioEngine.getDeck(masterId);
+    if (!live.track || !master.track) return;
+    let rate = (gridFor(master.track).bpm * master.playbackRate * master.timeStretchRatio) / gridFor(live.track).bpm;
+    while (rate > 1.4) rate /= 2;
+    while (rate < 0.7) rate *= 2;
+    if (Math.abs(live.playbackRate * live.timeStretchRatio - rate) > 0.0002) {
+      audioEngine.setPlaybackRate(deckId, rate / live.timeStretchRatio);
+    }
+  }, []);
+
+  // Line the beats of a playing deck up with the deck it follows
+  const matchBeat = useCallback((deckId: DeckId, masterId: DeckId) => {
+    const live = audioEngine.getDeck(deckId);
+    const master = audioEngine.getDeck(masterId);
+    if (!live.track || !master.track || !live.isPlaying || !master.isPlaying || live.loop) return;
+    const grid = gridFor(live.track);
+    let difference = beatPhase(gridFor(master.track), audioEngine.getCurrentTime(masterId)) - beatPhase(grid, audioEngine.getCurrentTime(deckId));
+    if (difference > 0.5) difference -= 1;
+    if (difference < -0.5) difference += 1;
+    audioEngine.seek(deckId, audioEngine.getCurrentTime(deckId) + difference * (60 / grid.bpm));
+  }, []);
+
+  const following = useRef<Partial<Record<DeckId, { master: DeckId; playing: boolean }>>>({});
+
   const handleSync = useCallback((deckId: DeckId) => {
     const masterId = syncMaster(deckId);
     const live = audioEngine.getDeck(deckId);
     if (!masterId || !live.track) return;
-    const master = audioEngine.getDeck(masterId);
-    const masterTrack = master.track!;
-    let rate = (masterTrack.bpm * master.playbackRate * master.timeStretchRatio) / live.track.bpm;
-    while (rate > 1.4) rate /= 2;
-    while (rate < 0.7) rate *= 2;
-    audioEngine.setPlaybackRate(deckId, rate / live.timeStretchRatio);
-
-    if (live.isPlaying && master.isPlaying && !live.loop) {
-      const phase = (id: DeckId, track: Track) => {
-        const grid = gridFor(track);
-        const beats = (audioEngine.getCurrentTime(id) - grid.offset) / (60 / grid.bpm);
-        return beats - Math.floor(beats);
-      };
-      let difference = phase(masterId, masterTrack) - phase(deckId, live.track);
-      if (difference > 0.5) difference -= 1;
-      if (difference < -0.5) difference += 1;
-      audioEngine.seek(deckId, audioEngine.getCurrentTime(deckId) + difference * (60 / live.track.bpm));
-    }
+    delete following.current[masterId];
+    setDeckState(masterId, (d) => ({ ...d, syncActive: false }));
+    following.current[deckId] = { master: masterId, playing: live.isPlaying };
+    matchTempo(deckId, masterId);
+    matchBeat(deckId, masterId);
     setDeckState(deckId, (d) => ({ ...d, syncActive: true }));
-  }, [syncMaster, setDeckState]);
+  }, [syncMaster, setDeckState, matchTempo, matchBeat]);
+
+  const stopSync = useCallback((deckId: DeckId) => {
+    delete following.current[deckId];
+    setDeckState(deckId, (d) => ({ ...d, syncActive: false }));
+  }, [setDeckState]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      for (const [id, follow] of Object.entries(following.current) as Array<[DeckId, { master: DeckId; playing: boolean }]>) {
+        const live = audioEngine.getDeck(id);
+        if (!live?.track) {
+          delete following.current[id];
+          continue;
+        }
+        matchTempo(id, follow.master);
+        // Pressing play on a synced deck drops it in on the beat
+        if (live.isPlaying && !follow.playing) matchBeat(id, follow.master);
+        follow.playing = live.isPlaying;
+      }
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [matchTempo, matchBeat]);
 
   const handlePitchChange = useCallback((deckId: DeckId, pitchPercent: number) => {
     const live = audioEngine.getDeck(deckId);
+    delete following.current[deckId];
     audioEngine.setPlaybackRate(deckId, (1 + pitchPercent / 100) / live.timeStretchRatio);
     setDeckState(deckId, (d) => ({ ...d, tempoPitch: pitchPercent, syncActive: false }));
   }, [setDeckState]);
@@ -492,6 +529,7 @@ export default function App() {
 
   // Library & File System Operations
   const commitToDeck = useCallback((deckId: 'A' | 'B' | 'C' | 'D', track: Track) => {
+    delete following.current[deckId];
     audioEngine.loadTrack(deckId, track);
     setDeckState(deckId, (d) => ({ ...d, ...songFields(track), currentTime: 0, isPlaying: false }));
   }, [setDeckState]);
@@ -905,9 +943,7 @@ export default function App() {
   const renderDeck = (deck: DeckState, mirrored: boolean) => {
     const id = deck.deckId;
     const masterId = syncMaster(id);
-    const master = masterId ? getDeckState(masterId) : null;
-    const tempoRatio = master && deck.bpm ? master.bpm / deck.bpm : 0;
-    const isSynced = deck.syncActive && [0.5, 1, 2].some((r) => Math.abs(tempoRatio - r) < 0.001);
+    const isSynced = deck.syncActive;
     const sides = ['A', 'THRU', 'B'] as const;
     return (
       <Deck
@@ -916,7 +952,7 @@ export default function App() {
         isSynced={isSynced}
         onPlayPause={() => handlePlayPause(id)}
         onCue={() => handleCue(id)}
-        onSync={() => (isSynced ? setDeckState(id, (d) => ({ ...d, syncActive: false })) : handleSync(id))}
+        onSync={() => (isSynced ? stopSync(id) : handleSync(id))}
         onPrevious={() => (deck.currentTime > 2 || deck.isPlaying ? audioEngine.seek(id, 0) : stepTrack(id, -1))}
         onNext={() => stepTrack(id, 1)}
         onEject={() => handleEject(id)}
@@ -968,7 +1004,7 @@ export default function App() {
     isDragging: isSplitterDragging,
     setIsDragging: setIsSplitterDragging,
     updateDeckHeight,
-  } = useWorkspaceSplitter({ minLibraryHeight: 300, splitterHeight: 40 });
+  } = useWorkspaceSplitter({ minLibraryHeight: 280, splitterHeight: 40, defaultRatio: 0.55 });
 
   const heightBeforeFour = useRef<number | null>(Number(localStorage.getItem('lazzydj.heightBeforeFour')) || null);
   useEffect(() => {

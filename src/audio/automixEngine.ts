@@ -13,6 +13,7 @@
  * - Zero external dependencies.
  */
 
+import { beatPhase, gridFor } from './beatGrid';
 import { Track } from '../types';
 import { audioEngine } from './audioEngine';
 import { canLoadAudio } from './audioCache';
@@ -924,9 +925,16 @@ export class AutomixEngine {
     if (!outgoing.track || !incoming.track) return;
 
     let tempo = 1;
+    let startAt = 0;
     if (this.config.syncTempo && duration > 0.5) {
-      const sync = this.calculateBpmSync(outgoing.track.bpm * this.rate(from), incoming.track.bpm);
-      if (sync.isCompatible) tempo = sync.syncRate;
+      const outGrid = gridFor(outgoing.track);
+      const inGrid = gridFor(incoming.track);
+      const sync = this.calculateBpmSync(outGrid.bpm * this.rate(from), inGrid.bpm);
+      if (sync.isCompatible) {
+        tempo = sync.syncRate;
+        // Begin at the first beat, as far into the beat as the playing song is right now
+        startAt = inGrid.offset + beatPhase(outGrid, audioEngine.getCurrentTime(from)) * (60 / inGrid.bpm);
+      }
     }
     this.glide = null;
     audioEngine.crossfaderCurve = this.config.crossfadeCurve;
@@ -935,7 +943,7 @@ export class AutomixEngine {
     audioEngine.setEq(to, 0, 0, this.config.autoEqBassSwap && this.config.transitionMode === 'SMOOTH' ? -20 : 0);
     audioEngine.setFilter(to, 0);
     this.setCrossfader(this.side(from));
-    audioEngine.play(to, 0);
+    audioEngine.play(to, startAt);
     if (!incoming.isPlaying) {
       this.standbyReady = false;
       return;
