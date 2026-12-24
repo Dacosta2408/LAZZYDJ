@@ -1,0 +1,171 @@
+// Preparing, saving and loading stems
+import { useSyncExternalStore } from 'react';
+import { audioEngine } from '../audio/audioEngine';
+import { ensureAudio } from '../audio/audioCache';
+import { Track } from '../types';
+import { stemStore, StemData, StemMeta } from './stemStore';
+
+export const STEM_NAMES = ['drums', 'bass', 'other', 'vocals'] as const;
+export type StemName = (typeof STEM_NAMES)[number];
+type DeckId = 'A' | 'B' | 'C' | 'D';
+
+const MAX_BYTES = 20e9; // oldest stems are removed past this
+const RATE = 44100;
+
+interface State {
+  saved: Record<string, number>; // track id -> bytes
+  queue: string[]; // waiting or being worked on, first is the current one
+  stage: 'download' | 'start' | 'separate';
+  progress: number;
+  error: { id: string; message: string } | null;
+  version: number; // changes when a deck's stems change
+}
+
+let state: State = { saved: {}, queue: [], stage: 'start', progress: 0, error: null, version: 0 };
+const listeners = new Set<() => void>();
+const update = (change: Partial<State>) => {
+  state = { ...state, ...change };
+  listeners.forEach((l) => l());
+};
+export const useStems = () => useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => state);
+
+const meta = () => stemStore<StemMeta[]>(['meta'], 'readonly', (tx) => tx.objectStore('meta').getAll());
+meta()
+  .then((all) => update({ saved: Object.fromEntries(all.map((m) => [m.id, m.bytes])) }))
+  .catch((err) => console.error('Could not open the saved stems:', err));
+
+const waiting = new Map<string, Track>();
+let worker: Worker | null = null;
+
+const hasModel = () => stemStore<number>(['model'], 'readonly', (tx) => tx.objectStore('model').count()).then((n) => n > 0);
+
+/** Queues songs for stem separation. Asks first if the model still has to be downloaded. */
+export async function prepareStems(tracks: Track[]) {
+  const todo = tracks.filter((t) => !state.saved[t.id] && !state.queue.includes(t.id));
+  if (!todo.length) return;
+  if (!state.queue.length && !(await hasModel()) && !window.confirm('Stems needs a one-time download of about 172 MB. Download it now?')) return;
+  navigator.storage?.persist?.();
+  todo.forEach((t) => waiting.set(t.id, t));
+  const idle = !state.queue.length;
+  update({ queue: [...state.queue, ...todo.map((t) => t.id).filter((id) => !state.queue.includes(id))], error: null });
+  if (idle) next();
+}
+
+export function cancelStems() {
+  worker?.terminate();
+  worker = null;
+  waiting.clear();
+  update({ queue: [], progress: 0 });
+}
+
+function finish(change: Partial<State> = {}) {
+  waiting.delete(state.queue[0]);
+  update({ ...change, queue: state.queue.slice(1), progress: 0, stage: 'start' });
+  next();
+}
+
+const fail = (id: string, message: string) => {
+  console.error('Stems failed:', message);
+  finish({ error: { id, message } });
+};
+
+async function next() {
+  const id = state.queue[0];
+  const track = id && waiting.get(id);
+  if (!id || !track) return;
+  try {
+    // The model wants 44.1 kHz stereo
+    const audio = await ensureAudio(track, audioEngine.getContext());
+    const offline = new OfflineAudioContext(2, Math.ceil(audio.duration * RATE), RATE);
+    const source = offline.createBufferSource();
+    source.buffer = audio;
+    source.connect(offline.destination);
+    source.start();
+    const stereo = await offline.startRendering();
+    audioEngine.releaseUnusedAudio();
+    if (state.queue[0] !== id) return; // cancelled meanwhile
+
+    if (!worker) {
+      worker = new Worker(new URL('./stems.worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = async ({ data }) => {
+        if (data.id !== state.queue[0]) return;
+        if (data.type === 'progress') update({ stage: data.stage, progress: data.value });
+        else if (data.type === 'error') {
+          worker?.terminate();
+          worker = null;
+          fail(data.id, data.message);
+        } else {
+          try {
+            await save(data.id, data.channels);
+            finish();
+          } catch (err) {
+            fail(data.id, 'The stems could not be saved. Check the free space on this computer.');
+          }
+        }
+      };
+      worker.onerror = (e) => {
+        worker?.terminate();
+        worker = null;
+        fail(state.queue[0], e.message || 'The stem engine could not start.');
+      };
+    }
+    const left = stereo.getChannelData(0).slice();
+    const right = stereo.getChannelData(1).slice();
+    worker.postMessage({ id, left, right }, [left.buffer, right.buffer]);
+  } catch (err) {
+    fail(id, err instanceof Error ? err.message : 'This song could not be read.');
+  }
+}
+
+async function save(id: string, channels: Int16Array[]) {
+  const bytes = channels.reduce((sum, c) => sum + c.byteLength, 0);
+  const old = (await meta()).sort((a, b) => a.date - b.date);
+  let total = old.reduce((sum, m) => sum + m.bytes, bytes);
+  const saved = { ...state.saved };
+  for (const m of old) {
+    if (total <= MAX_BYTES) break;
+    await removeStems(m.id);
+    delete saved[m.id];
+    total -= m.bytes;
+  }
+  await stemStore(['meta', 'data'], 'readwrite', (tx) => {
+    tx.objectStore('data').put({ id, sampleRate: RATE, channels } as StemData);
+    tx.objectStore('meta').put({ id, bytes, date: Date.now() } as StemMeta);
+  });
+  update({ saved: { ...saved, [id]: bytes } });
+}
+
+export async function removeStems(id: string) {
+  await stemStore(['meta', 'data'], 'readwrite', (tx) => {
+    tx.objectStore('data').delete(id);
+    tx.objectStore('meta').delete(id);
+  });
+  const saved = { ...state.saved };
+  delete saved[id];
+  update({ saved });
+}
+
+export async function clearStems() {
+  await stemStore(['meta', 'data'], 'readwrite', (tx) => {
+    tx.objectStore('data').clear();
+    tx.objectStore('meta').clear();
+  });
+  update({ saved: {} });
+}
+
+/** Turns one stem of the song on a deck on or off, reading the saved stems the first time */
+export async function toggleStem(deck: DeckId, trackId: string, name: StemName) {
+  if (!audioEngine.hasStems(deck, trackId)) {
+    const data = await stemStore<StemData | undefined>(['data'], 'readonly', (tx) => tx.objectStore('data').get(trackId));
+    if (!data) return removeStems(trackId);
+    const buffer = audioEngine.getContext().createBuffer(data.channels.length, data.channels[0].length, data.sampleRate);
+    data.channels.forEach((channel, i) => {
+      const out = buffer.getChannelData(i);
+      for (let s = 0; s < channel.length; s++) out[s] = channel[s] / 32767;
+    });
+    audioEngine.setStemBuffer(deck, trackId, buffer);
+  }
+  const on = audioEngine.getStemsOn(deck, trackId);
+  audioEngine.setStemOn(deck, STEM_NAMES.indexOf(name), !on[STEM_NAMES.indexOf(name)]);
+  update({ version: state.version + 1 });
+}

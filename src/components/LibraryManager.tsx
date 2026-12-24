@@ -7,6 +7,7 @@ import { CrateTree, isFolder, LibraryView } from './library/CrateTree';
 import { DjFxManager } from './library/DjFxManager';
 import { SpotifyPane } from './library/SpotifyPane';
 import type { FxDeck } from '../utils/djfx';
+import { prepareStems, useStems } from '../utils/stems';
 import { SmartCrateModal } from './library/SmartCrateModal';
 import { SeratoPreparePane } from './library/SeratoPreparePane';
 import { SeratoHistoryPane, HistoryItem } from './library/SeratoHistoryPane';
@@ -186,6 +187,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   // Songs ticked in the list, and the crate that new files go into
   const [picked, setPicked] = useState<string[]>([]);
   const lastPicked = useRef<string | null>(null);
+  const stems = useStems();
   const crateInputRef = useRef<HTMLInputElement | null>(null);
   const importCrate = useRef('');
 
@@ -1161,6 +1163,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                   </>
                 )}
                 {onEnqueueAutomix && <button type="button" className="lib-key" onClick={() => { pickedSongs.forEach((t) => onEnqueueAutomix(t)); setPicked([]); }}>Add to Auto Mix</button>}
+                <button type="button" id="btn-prepare-stems" className="lib-key" onClick={() => { prepareStems(pickedSongs); setPicked([]); }} title="Split these songs into vocals, drums, bass and melody">Prepare stems</button>
                 <button type="button" className="lib-key lib-key--danger" onClick={() => { onRemoveTracks(pickedSongs); setPicked([]); }} disabled={!pickedSongs.some((t) => t.source === 'local')}>Delete from library</button>
                 <span className="lib-spacer" />
                 <button type="button" className="lib-key" onClick={() => setPicked([])}>Clear</button>
@@ -2004,7 +2007,8 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
       {/* ========================================================================= */}
       {/* 3. SERATO DJ BOTTOM STATUS BAR - Pinned & Never Clipped (shrink-0)        */}
       {/* ========================================================================= */}
-      <div className="lib-status flex items-center justify-between px-3 py-1.5 bg-[#090b10] border-t border-slate-800 text-[10px] text-slate-400 font-mono shrink-0 select-none">
+      <div data-stems={stems.queue.length} className="lib-status flex items-center justify-between px-3 py-1.5 bg-[#090b10] border-t border-slate-800 text-[10px] text-slate-400 font-mono shrink-0 select-none">
+          {stems.queue.length > 0 && <span className="lib-have">Preparing stems: {Math.round(stems.progress * 100)}%{stems.queue.length > 1 ? `, ${stems.queue.length - 1} more waiting` : ''}</span>}
         {/* Left: Total Tracks & Time */}
         <div className="flex items-center gap-2.5">
           <span className="font-bold text-slate-300">

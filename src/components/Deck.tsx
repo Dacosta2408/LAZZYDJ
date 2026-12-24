@@ -3,6 +3,7 @@ import { useSettings } from '../utils/settings';
 import { Play, Pause, SkipBack, SkipForward, X, Plus, Music, ArrowUpFromLine, RotateCcw } from 'lucide-react';
 import { DeckState } from '../types';
 import { DjFxPopup } from './DjFxPopup';
+import { StemRow } from './StemRow';
 import { HOT_CUE_COLORS } from '../utils/cueStore';
 import { DECK_COLOR, DECK_NUMBER, drawWave, levelBetween, peaksFor, useAnimatedCanvas, waveStep } from './waveform';
 
@@ -170,6 +171,8 @@ export const Deck: React.FC<DeckProps> = (props) => {
               );
             })}
           </div>
+
+          <StemRow deck={id} track={track} />
 
           <div className="dk-loops">
             <button className={`dk-btn dk-loop-toggle ${deck.loopActive ? 'dk-on' : ''}`} onClick={props.onToggleLoop} disabled={!track} title="Turn the loop on or off">LOOP</button>

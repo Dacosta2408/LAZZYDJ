@@ -16,6 +16,7 @@ import { loadCues, makeHotCue, saveCues } from './utils/cueStore';
 import { beatPhase, gridFor } from './audio/beatGrid';
 import { LibraryManager } from './components/LibraryManager';
 import { isFolder, isInside } from './components/library/CrateTree';
+import { removeStems } from './utils/stems';
 import { MiniTransitionMode, MiniAutomixState } from './components/MiniController';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { generateSmartRandomQueue } from './utils/smartAutomixQueue';
@@ -738,6 +739,7 @@ export default function App() {
       }
       for (const [sig, known] of knownFilesRef.current) if (known.id === track.id) knownFilesRef.current.delete(sig);
       forgetAudio(track.id);
+      removeStems(track.id).catch((err) => console.error('Could not remove the stems:', err));
       automixHook.engine.removeFromQueue(track.id);
       setTracks((prev) => prev.filter((t) => t.id !== track.id));
       setPlaylists((prev) => prev.map((pl) => ({ ...pl, tracks: pl.tracks.filter((t) => t.id !== track.id) })));

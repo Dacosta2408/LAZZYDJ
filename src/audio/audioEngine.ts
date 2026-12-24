@@ -49,6 +49,12 @@ interface DeckAudioNodes {
 
   // Stems
   stems: StemNodes;
+  // Separated stems of the song on this deck, as 8 channels (drums, bass, other, vocals)
+  stemBuffer?: AudioBuffer | null;
+  stemTrackId?: string;
+  stemOn?: boolean[];
+  stemInput?: ChannelSplitterNode;
+  stemGains?: GainNode[];
 
   // Auto volume, ahead of the EQ
   trim: GainNode;
@@ -400,6 +406,7 @@ class AudioEngine {
     }
 
     deck.track = loadedTrack;
+    this.dropStems(targetDeckId);
     deck.pauseOffset = 0;
     deck.playbackRate = 1.0;
     deck.ended = false;
@@ -491,7 +498,9 @@ class AudioEngine {
     const effectiveRate = deck.playbackRate * deck.timeStretchRatio;
 
     const source = ctx.createBufferSource();
-    source.buffer = deck.track.audioBuffer;
+    // The stems are only used while a part is switched off, so a full song plays untouched
+    const stems = this.usingStems(deck) ? deck.stemBuffer! : null;
+    source.buffer = stems ?? deck.track.audioBuffer;
     source.playbackRate.value = effectiveRate;
     source.loop = !!deck.loop;
     if (deck.loop) {
@@ -509,7 +518,7 @@ class AudioEngine {
 
     // Connect source into TimeStretchNode:
     // Audio Graph: source -> timeStretch -> stem filters -> 3-Band EQ -> sweep filters -> deckGain -> faderGain -> analyser -> masterGain
-    source.connect(deck.timeStretchNode);
+    source.connect(stems ? deck.stemInput! : deck.timeStretchNode);
 
     deck.trim.gain.setValueAtTime(getSettings().autoGain ? loudnessGain(deck.track.audioBuffer) : 1, ctx.currentTime);
     source.start(0, boundedPos);
@@ -639,6 +648,67 @@ class AudioEngine {
       elapsed = deck.loop.start + ((elapsed - deck.loop.start) % (deck.loop.end - deck.loop.start));
     }
     return Math.min(elapsed, deck.track.duration || 0);
+  }
+
+  // Real stems
+  private usingStems(deck: DeckAudioNodes) {
+    return !!deck.stemBuffer && deck.stemTrackId === deck.track?.id && !!deck.stemOn?.some((on) => !on);
+  }
+
+  private dropStems(deckId: 'A' | 'B' | 'C' | 'D') {
+    const deck = this.getDeck(deckId);
+    deck.stemBuffer = null;
+    deck.stemTrackId = undefined;
+    deck.stemOn = [true, true, true, true];
+  }
+
+  public hasStems(deckId: 'A' | 'B' | 'C' | 'D', trackId: string) {
+    const deck = this.getDeck(deckId);
+    return !!deck.stemBuffer && deck.stemTrackId === trackId;
+  }
+
+  public getStemsOn(deckId: 'A' | 'B' | 'C' | 'D', trackId: string): boolean[] {
+    return this.hasStems(deckId, trackId) ? this.getDeck(deckId).stemOn! : [true, true, true, true];
+  }
+
+  public setStemBuffer(deckId: 'A' | 'B' | 'C' | 'D', trackId: string, buffer: AudioBuffer) {
+    const deck = this.getDeck(deckId);
+    if (deck.track?.id !== trackId) return; // another song was loaded meanwhile
+    const ctx = this.ctx!;
+    if (!deck.stemInput) {
+      const input = ctx.createChannelSplitter(8);
+      deck.stemGains = [0, 1, 2, 3].map((stem) => {
+        const pair = ctx.createChannelMerger(2);
+        const gain = ctx.createGain();
+        input.connect(pair, stem * 2, 0);
+        input.connect(pair, stem * 2 + 1, 1);
+        pair.connect(gain);
+        gain.connect(deck.timeStretchNode);
+        return gain;
+      });
+      deck.stemInput = input;
+    }
+    deck.stemGains!.forEach((g) => { g.gain.value = 1; });
+    deck.stemBuffer = buffer;
+    deck.stemTrackId = trackId;
+    deck.stemOn = [true, true, true, true];
+  }
+
+  public setStemOn(deckId: 'A' | 'B' | 'C' | 'D', stem: number, on: boolean) {
+    const deck = this.getDeck(deckId);
+    if (!deck.stemBuffer || !deck.stemGains) return;
+    const before = this.usingStems(deck);
+    deck.stemOn = deck.stemOn!.map((value, i) => (i === stem ? on : value));
+    const after = this.usingStems(deck);
+    const now = this.ctx!.currentTime;
+    deck.stemGains.forEach((g, i) => {
+      g.gain.cancelScheduledValues(now);
+      // While switching over, the levels must already be right; otherwise glide to avoid a click
+      if (before !== after) g.gain.setValueAtTime(deck.stemOn![i] ? 1 : 0, now);
+      else g.gain.setTargetAtTime(deck.stemOn![i] ? 1 : 0, now, 0.01);
+    });
+    // Carry on from the same spot with the other audio
+    if (before !== after && deck.isPlaying) this.play(deckId, this.getCurrentTime(deckId));
   }
 
   // 3-Stem Separation Controls

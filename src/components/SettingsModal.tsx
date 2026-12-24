@@ -5,6 +5,7 @@ import { audioEngine } from '../audio/audioEngine';
 import type { AutomixConfig } from '../audio/automixEngine';
 import { DEFAULT_SETTINGS, Settings, updateSettings, useSettings } from '../utils/settings';
 import { FX_LIST } from '../audio/fxRack';
+import { clearStems, useStems } from '../utils/stems';
 import { setWaveStyle, useWaveStyle, WAVE_STYLES } from './waveform';
 
 interface SettingsModalProps {
@@ -46,6 +47,7 @@ const SHORTCUTS = [
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, automixConfig, onAutomixChange, onResetLayout }) => {
   const settings = useSettings();
+  const stemBytes: number = (Object.values(useStems().saved) as number[]).reduce((sum, b) => sum + b, 0);
   const [tab, setTab] = useState<'general' | 'effects'>('general');
   const waveStyle = useWaveStyle();
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
@@ -167,6 +169,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, a
         )}
 
         <div className="st-foot">
+          {stemBytes > 0 && <button type="button" id="st-clear-stems" className="dk-btn" onClick={() => window.confirm('Delete all saved stems? Your songs are not touched.') && clearStems()}>Clear saved stems ({(stemBytes / 1e9).toFixed(2)} GB)</button>}
           <button id="btn-settings-layout" type="button" className="dk-btn" onClick={onResetLayout}>Reset deck and library sizes</button>
           <button
             id="btn-settings-defaults"

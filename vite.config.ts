@@ -6,6 +6,9 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     base: './',
+    // The stem engine loads its own files, so it must not be repackaged
+    optimizeDeps: { exclude: ['onnxruntime-web'], include: ['demucs-web'] },
+    worker: { format: 'es' as const },
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
