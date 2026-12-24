@@ -9,6 +9,7 @@ import React, { useState } from 'react';
 import { Play, Square, FastForward, XCircle, Shuffle, Trash2, Settings2, Pause, Library, Wand2, Sparkles, ChevronUp, ChevronDown, X, ListMusic } from 'lucide-react';
 import { SpectrumBars } from './SpectrumBars';
 import { SpotifyPicker } from './SpotifyPicker';
+import { SPOTIFY_ENABLED } from '../features';
 import { useAutomix } from '../hooks/useAutomix';
 import { updateSettings, useSettings } from '../utils/settings';
 import { FX_LIST, FxName } from '../audio/fxRack';
@@ -115,7 +116,7 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
           Up next<b>{mixing ? activeTransition.incomingTrack.title : (running ? nextTrack?.title : null) ?? queue[0]?.title ?? 'nothing queued'}</b>
         </div>
         <button id="btn-automix-library" onClick={onFullLibrary} className="dk-btn am-lib" title="Add or remove songs while the mix keeps playing"><Library />FULL LIBRARY</button>
-        <button id="btn-am-spotify" onClick={() => setShowSpotify(!showSpotify)} className={`dk-btn am-lib ${showSpotify ? 'dk-on' : ''}`} aria-expanded={showSpotify} title="Queue songs from your Spotify playlists"><ListMusic />SPOTIFY</button>
+        {SPOTIFY_ENABLED && <button id="btn-am-spotify" onClick={() => setShowSpotify(!showSpotify)} className={`dk-btn am-lib ${showSpotify ? 'dk-on' : ''}`} aria-expanded={showSpotify} title="Queue songs from your Spotify playlists"><ListMusic />SPOTIFY</button>}
         {onClose && (
           <button onClick={onClose} className="dk-btn am-close" title="Back to the decks"><X /></button>
         )}

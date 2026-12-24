@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Folder, FolderInput, FolderPlus, HardDrive, History, Layers, ListMusic, MoreHorizontal, Music, Pencil, Plus, Trash2, Upload, Waves, Zap } from 'lucide-react';
 import { Playlist } from '../../types';
+import { SPOTIFY_ENABLED } from '../../features';
 import { FX_DECKS, FxDeck, useDjFx } from '../../utils/djfx';
 import { DECK_COLOR, DECK_NUMBER } from '../waveform';
 
@@ -200,11 +201,13 @@ export const CrateTree: React.FC<Props> = (props) => {
           ))}
         </div>
 
-        <div className="lt-card">
-          <button type="button" id="tree-spotify" className={`lt-row lt-sys ${activeView === 'spotify' ? 'is-on' : ''}`} onClick={() => props.onSelectView('spotify')}>
-            <span className="lt-spotify" aria-hidden="true"><i /><i /><i /></span><span className="lt-name">Spotify</span>
-          </button>
-        </div>
+        {SPOTIFY_ENABLED && (
+          <div className="lt-card">
+            <button type="button" id="tree-spotify" className={`lt-row lt-sys ${activeView === 'spotify' ? 'is-on' : ''}`} onClick={() => props.onSelectView('spotify')}>
+              <span className="lt-spotify" aria-hidden="true"><i /><i /><i /></span><span className="lt-name">Spotify</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {menu && target && createPortal(
