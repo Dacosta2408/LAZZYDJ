@@ -1196,9 +1196,9 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
 
                   // Serato row striping
                   const rowBg = isLoadedOnDeckA
-                    ? 'bg-cyan-950/40 border-l-2 border-l-cyan-400'
+                    ? 'bg-purple-950/40 border-l-2 border-l-purple-400'
                     : isLoadedOnDeckB
-                    ? 'bg-orange-950/40 border-l-2 border-l-orange-400'
+                    ? 'bg-blue-950/40 border-l-2 border-l-blue-400'
                     : isSelected
                     ? 'bg-slate-800/80 border-l-2 border-l-slate-400'
                     : idx % 2 === 0
@@ -1336,12 +1336,12 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                             </span>
 
                             {isLoadedOnDeckA && (
-                              <span className="px-1 py-0.2 rounded text-[9px] font-black bg-cyan-500 text-slate-950 shrink-0">
+                              <span className="px-1 py-0.2 rounded text-[9px] font-black bg-purple-500 text-slate-950 shrink-0">
                                 DECK 1
                               </span>
                             )}
                             {isLoadedOnDeckB && (
-                              <span className="px-1 py-0.2 rounded text-[9px] font-black bg-orange-500 text-slate-950 shrink-0">
+                              <span className="px-1 py-0.2 rounded text-[9px] font-black bg-blue-500 text-slate-950 shrink-0">
                                 DECK 2
                               </span>
                             )}
@@ -1706,14 +1706,14 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                               {/* Quick load to Deck 1 / 2 */}
                               <button
                                 onClick={() => handleLoadTrack('A', track)}
-                                className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-cyan-500 hover:text-slate-950 text-cyan-400 border border-cyan-800 text-[9px] font-bold cursor-pointer"
+                                className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-purple-500 hover:text-slate-950 text-purple-400 border border-purple-800 text-[9px] font-bold cursor-pointer"
                                 title="Load to Deck 1"
                               >
                                 1
                               </button>
                               <button
                                 onClick={() => handleLoadTrack('B', track)}
-                                className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-orange-500 hover:text-slate-950 text-orange-400 border border-orange-800 text-[9px] font-bold cursor-pointer"
+                                className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-blue-500 hover:text-slate-950 text-blue-400 border border-blue-800 text-[9px] font-bold cursor-pointer"
                                 title="Load to Deck 2"
                               >
                                 2
@@ -1804,13 +1804,13 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                   <div className="p-2 bg-slate-900/80 border border-slate-800 rounded flex flex-col gap-1.5">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">HARMONIC COMPATIBILITY</span>
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-cyan-400 font-bold">DECK 1 ({deckACamelotKey}):</span>
+                      <span className="text-purple-400 font-bold">DECK 1 ({deckACamelotKey}):</span>
                       <span className="font-semibold text-slate-200">
                         {evaluateHarmonicMix(deckACamelotKey, selectedTrack.camelotKey).description}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-orange-400 font-bold">DECK 2 ({deckBCamelotKey}):</span>
+                      <span className="text-blue-400 font-bold">DECK 2 ({deckBCamelotKey}):</span>
                       <span className="font-semibold text-slate-200">
                         {evaluateHarmonicMix(deckBCamelotKey, selectedTrack.camelotKey).description}
                       </span>
@@ -1826,7 +1826,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-slate-400">Δ Deck 1 ({deckABpm.toFixed(1)}):</span>
-                      <span className="font-mono text-cyan-300">
+                      <span className="font-mono text-purple-300">
                         {(((selectedTrack.bpm - deckABpm) / deckABpm) * 100).toFixed(1)}%
                       </span>
                     </div>
@@ -1853,13 +1853,13 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
                         onClick={() => handleLoadTrack('A', selectedTrack)}
-                        className="py-1.5 rounded bg-cyan-600 hover:bg-cyan-500 text-slate-950 font-black text-xs transition-colors cursor-pointer text-center"
+                        className="py-1.5 rounded bg-purple-600 hover:bg-purple-500 text-slate-950 font-black text-xs transition-colors cursor-pointer text-center"
                       >
                         LOAD TO DECK 1
                       </button>
                       <button
                         onClick={() => handleLoadTrack('B', selectedTrack)}
-                        className="py-1.5 rounded bg-orange-600 hover:bg-orange-500 text-slate-950 font-black text-xs transition-colors cursor-pointer text-center"
+                        className="py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-slate-950 font-black text-xs transition-colors cursor-pointer text-center"
                       >
                         LOAD TO DECK 2
                       </button>

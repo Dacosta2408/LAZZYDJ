@@ -1,5 +1,7 @@
 import { Track, TransitionStyle } from '../types';
 import { ensureAudio, holdAudio, releaseAudio } from './audioCache';
+import { gridFor } from './beatGrid';
+import { updateStoredTrack } from '../utils/libraryStore';
 import { detectBpm, detectKey, extractWaveformData } from './analyzer';
 import {
   TimeStretchNode,
@@ -32,6 +34,7 @@ interface DeckAudioNodes {
   playbackRate: number;
   isPlaying: boolean;
   ended?: boolean; // true when the track played to its end
+  loop?: { start: number; end: number } | null;
 
   // Time-Stretching & Key Lock
   timeStretchNode: TimeStretchNode;
@@ -269,10 +272,8 @@ class AudioEngine {
       keyLock: true,
     });
 
-    // TimeStretchNode outputs into each stem filter branch
-    timeStretchNode.connect(drumsFilter);
-    timeStretchNode.connect(bassFilter);
-    timeStretchNode.connect(vocalFilter);
+    // Songs play clean. The stem filters stay unconnected until real stem separation exists.
+    timeStretchNode.connect(eqLow);
 
     // Chain: Stems -> EQ Low -> EQ Mid -> EQ High -> LPF -> HPF -> DeckGain -> FaderGain -> Analyser -> MasterGain
     drumsGain.connect(eqLow);
@@ -389,6 +390,16 @@ class AudioEngine {
     deck.pauseOffset = 0;
     deck.playbackRate = 1.0;
     deck.ended = false;
+    deck.loop = null;
+
+    // Songs added earlier only had a rough BPM
+    if (loadedTrack.audioBuffer && loadedTrack.source === 'local') {
+      const { bpm } = gridFor(loadedTrack);
+      if (Math.abs(bpm - loadedTrack.bpm) > 0.05) {
+        loadedTrack.bpm = bpm;
+        updateStoredTrack(loadedTrack).catch((err) => console.error('Could not save the BPM:', err));
+      }
+    }
 
     if (loadedTrack.audioBuffer) holdAudio(loadedTrack);
     else ensureAudio(loadedTrack, this.getContext()).catch((err) => console.error('Could not open song:', err));
@@ -469,7 +480,11 @@ class AudioEngine {
     const source = ctx.createBufferSource();
     source.buffer = deck.track.audioBuffer;
     source.playbackRate.value = effectiveRate;
-    source.loop = false;
+    source.loop = !!deck.loop;
+    if (deck.loop) {
+      source.loopStart = deck.loop.start;
+      source.loopEnd = deck.loop.end;
+    }
     source.onended = () => {
       // Ignore sources that were stopped or replaced on purpose
       if (deck.source !== source) return;
@@ -522,8 +537,34 @@ class AudioEngine {
     deck.pauseOffset = 0;
   }
 
+  public setLoop(deckId: 'A' | 'B' | 'C' | 'D', loop: { start: number; end: number } | null) {
+    const deck = this.getDeck(deckId);
+    const current = this.getCurrentTime(deckId);
+    deck.loop = loop;
+    if (deck.source && this.ctx) {
+      if (loop) {
+        deck.source.loopStart = loop.start;
+        deck.source.loopEnd = loop.end;
+      }
+      deck.source.loop = !!loop;
+      deck.startTime = this.ctx.currentTime - current / (deck.playbackRate * deck.timeStretchRatio);
+      // A shorter loop can end behind the playhead
+      if (loop && current >= loop.end) this.play(deckId, loop.start + ((current - loop.start) % (loop.end - loop.start)));
+    }
+  }
+
+  public unload(deckId: 'A' | 'B' | 'C' | 'D') {
+    const deck = this.getDeck(deckId);
+    this.stop(deckId);
+    deck.track = null;
+    deck.loop = null;
+    this.releaseUnusedAudio();
+  }
+
   public seek(deckId: 'A' | 'B' | 'C' | 'D', time: number) {
     const deck = this.getDeck(deckId);
+    // Jumping outside the loop leaves it
+    if (deck.loop && (time < deck.loop.start - 0.01 || time >= deck.loop.end)) this.setLoop(deckId, null);
     const wasPlaying = deck.isPlaying;
     deck.pauseOffset = Math.max(0, time);
     if (wasPlaying) {
@@ -557,7 +598,10 @@ class AudioEngine {
       return deck.pauseOffset;
     }
     const effectiveRate = deck.playbackRate * deck.timeStretchRatio;
-    const elapsed = (this.ctx.currentTime - deck.startTime) * effectiveRate;
+    let elapsed = (this.ctx.currentTime - deck.startTime) * effectiveRate;
+    if (deck.loop && elapsed >= deck.loop.end) {
+      elapsed = deck.loop.start + ((elapsed - deck.loop.start) % (deck.loop.end - deck.loop.start));
+    }
     return Math.min(elapsed, deck.track.duration || 0);
   }
 
@@ -751,7 +795,8 @@ class AudioEngine {
     const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
 
     // Algorithmic analysis
-    const bpm = detectBpm(audioBuffer);
+    const rough = detectBpm(audioBuffer);
+    const { bpm } = gridFor({ audioBuffer, bpm: rough } as Track);
     const keyInfo = detectKey(audioBuffer);
     const waveform = extractWaveformData(audioBuffer, 220);
 
