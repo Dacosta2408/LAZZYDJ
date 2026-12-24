@@ -1,4 +1,4 @@
-﻿const { app, BrowserWindow, ipcMain, session, shell } = require('electron');
+﻿const { app, BrowserWindow, ipcMain, session, shell, utilityProcess } = require('electron');
 const http = require('http');
 const path = require('path');
 
@@ -35,6 +35,38 @@ ipcMain.on('window:maximize', (event) => {
   else win.maximize();
 });
 ipcMain.on('window:close', (event) => windowOf(event)?.close());
+
+// Stems are split by SCNet in a separate process, using the model that comes with the app
+let stemsHost = null;
+let stemsJob = null; // { id, sender, resolve }
+const endStemsJob = (result) => { stemsJob?.resolve(result); stemsJob = null; };
+const stopStems = () => { const host = stemsHost; stemsHost = null; host?.kill(); endStemsJob({ error: 'Stopped.' }); };
+
+function startStemsHost() {
+  const model = app.isPackaged ? path.join(process.resourcesPath, 'models', 'scnet.onnx') : path.join(__dirname, '../models/scnet.onnx');
+  const host = utilityProcess.fork(path.join(__dirname, 'stemsHost.cjs'), [model]);
+  host.on('message', (message) => {
+    if (message.id !== stemsJob?.id) return;
+    if (message.type === 'progress') stemsJob.sender.send('stems:progress', message.id, message.value);
+    else endStemsJob(message.type === 'done' ? { channels: message.channels } : { error: message.message });
+  });
+  host.on('exit', () => {
+    if (stemsHost !== host) return;
+    stemsHost = null;
+    endStemsJob({ error: 'The stem engine stopped. Try again.' });
+  });
+  return host;
+}
+
+ipcMain.handle('stems:separate', (event, id, left, right, playing) => new Promise((resolve) => {
+  endStemsJob({ error: 'Replaced by another song.' });
+  stemsHost = stemsHost || startStemsHost();
+  stemsJob = { id, sender: event.sender, resolve };
+  stemsHost.postMessage({ type: 'playing', value: playing });
+  stemsHost.postMessage({ type: 'job', id, left, right });
+}));
+ipcMain.on('stems:playing', (event, value) => stemsHost?.postMessage({ type: 'playing', value }));
+ipcMain.on('stems:cancel', stopStems);
 
 // Links that may be opened in the normal web browser
 const isSpotifyUrl = (value) => {

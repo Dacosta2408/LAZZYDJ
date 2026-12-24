@@ -7,4 +7,8 @@ contextBridge.exposeInMainWorld('lazydj', {
   close: () => ipcRenderer.send('window:close'),
   openExternal: (url) => ipcRenderer.send('open:external', url),
   spotifyLogin: (url) => ipcRenderer.invoke('spotify:login', url),
+  separateStems: (id, left, right, playing) => ipcRenderer.invoke('stems:separate', id, left, right, playing),
+  stemsPlaying: (value) => ipcRenderer.send('stems:playing', value),
+  cancelStems: () => ipcRenderer.send('stems:cancel'),
+  onStemsProgress: (listener) => ipcRenderer.on('stems:progress', (event, id, value) => listener(id, value)),
 });

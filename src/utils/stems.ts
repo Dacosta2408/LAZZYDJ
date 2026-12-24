@@ -37,13 +37,45 @@ meta()
 const waiting = new Map<string, Track>();
 let worker: Worker | null = null;
 
+// The desktop app splits with SCNet, which comes with it. The browser version still uses the download.
+const bridge = (window as unknown as {
+  lazydj?: {
+    separateStems?: (id: string, left: Float32Array, right: Float32Array, playing: boolean) => Promise<{ channels?: Int16Array[]; error?: string }>;
+    stemsPlaying?: (value: boolean) => void;
+    cancelStems?: () => void;
+    onStemsProgress?: (listener: (id: string, value: number) => void) => void;
+  };
+}).lazydj;
+const desktop = bridge?.separateStems ? bridge : null;
+desktop?.onStemsProgress?.((id, value) => { if (id === state.queue[0]) update({ stage: 'separate', progress: value }); });
+const anyPlaying = () => (['A', 'B', 'C', 'D'] as const).some((deck) => audioEngine.getDeck(deck).isPlaying);
+let run = 0; // changes on cancel, so a late answer is ignored
+
+async function splitOnDesktop(id: string, left: Float32Array, right: Float32Array) {
+  const mine = run;
+  const watch = setInterval(() => desktop!.stemsPlaying!(anyPlaying()), 500);
+  try {
+    const answer = await desktop!.separateStems!(id, left, right, anyPlaying());
+    if (mine !== run) return;
+    if (!answer.channels) return fail(id, answer.error || 'The stem engine could not start.');
+    try {
+      await save(id, answer.channels);
+    } catch {
+      return fail(id, 'The stems could not be saved. Check the free space on this computer.');
+    }
+    if (mine === run) finish();
+  } finally {
+    clearInterval(watch);
+  }
+}
+
 const hasModel = () => stemStore<number>(['model'], 'readonly', (tx) => tx.objectStore('model').count()).then((n) => n > 0);
 
 /** Queues songs for stem separation. Asks first if the model still has to be downloaded. */
 export async function prepareStems(tracks: Track[], soon = false) {
   const todo = tracks.filter((t) => !state.saved[t.id] && (soon || !state.queue.includes(t.id)));
   if (!todo.length) return;
-  if (!state.queue.length && !(await hasModel()) && !window.confirm('Stems needs a one-time download of about 172 MB. Download it now?')) return;
+  if (!desktop && !state.queue.length && !(await hasModel()) && !window.confirm('Stems needs a one-time download of about 172 MB. Download it now?')) return;
   navigator.storage?.persist?.();
   todo.forEach((t) => waiting.set(t.id, t));
   const idle = !state.queue.length;
@@ -57,6 +89,8 @@ export async function prepareStems(tracks: Track[], soon = false) {
 }
 
 export function cancelStems() {
+  run++;
+  desktop?.cancelStems?.();
   worker?.terminate();
   worker = null;
   waiting.clear();
@@ -89,6 +123,12 @@ async function next() {
     const stereo = await offline.startRendering();
     audioEngine.releaseUnusedAudio();
     if (state.queue[0] !== id) return; // cancelled meanwhile
+
+    if (desktop) {
+      update({ stage: 'start' });
+      await splitOnDesktop(id, stereo.getChannelData(0).slice(), stereo.getChannelData(1).slice());
+      return;
+    }
 
     if (!worker) {
       worker = new Worker(new URL('./stems.worker.ts', import.meta.url), { type: 'module' });

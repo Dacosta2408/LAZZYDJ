@@ -1,0 +1,5 @@
+scnet.onnx - SCNet: Sparse Compression Network for Music Source Separation
+Model and code: https://github.com/starrytong/SCNet - MIT License, Copyright (c) 2024 starrytong
+(The author confirmed the released weights are MIT: https://github.com/starrytong/SCNet/issues/35)
+ONNX export: https://huggingface.co/ossia-music/scnet-onnx - MIT License
+The weights were trained on the MUSDB18-HQ research dataset.
