@@ -150,6 +150,13 @@ header button { border-radius: 8px; }
 .am-pop label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .am-pop select { background: #111725; border: 1px solid #38465f; border-radius: 6px; padding: 3px 6px; }
 .am-pop p { width: 100%; color: #94a3b8; }
+.am-spotify { position: absolute; right: 12px; top: 46px; width: min(340px, calc(100% - 24px)); max-height: calc(100% - 58px); z-index: 7; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; background: #1b2438; border: 1px solid #38bdf8; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7); }
+.am-spotify-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; letter-spacing: 0.1em; }
+.am-spotify p { flex: none; color: #94a3b8; line-height: 1.4; }
+.am-spotify-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 5px; padding: 2px; }
+.am-spotify .am-spotify-row { flex: none; min-height: 30px; padding: 0 10px; justify-content: space-between; gap: 8px; }
+.am-spotify-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.am-spotify-row em { font-style: normal; color: #7cc4ff; }
 .am-fx { position: absolute; right: 12px; top: 22px; padding: 3px 10px; border-radius: 999px; background: #86198f; color: #fff; font-size: 11px; font-weight: 800; box-shadow: 0 0 12px #d946ef; }
 .am-libbar { display: flex; align-items: center; gap: 14px; padding: 8px 12px; border-radius: 12px; background: var(--soft-face); box-shadow: var(--soft-up); color: #94a3b8; font-size: 12px; white-space: nowrap; overflow: hidden; }
 .am-libbar b { color: #fff; margin-left: 4px; }
@@ -302,6 +309,13 @@ input.lib-item-name, form.lib-item-name input { background: #0e1422; border-radi
 .lib-link { color: #67e8f9; text-decoration: underline; cursor: pointer; }
 .lib-split { flex: 1; min-height: 0; display: flex; }
 .lib-lists { flex: 0 0 200px; gap: 2px; }
+.lib-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.lib-player { display: flex; align-items: center; gap: 6px; flex: none; margin: 0 6px 4px; padding: 4px 10px; border-radius: 10px; box-shadow: var(--soft-in); }
+.lib-player input[type="range"] { width: 90px; flex: none; appearance: auto; -webkit-appearance: auto; height: 16px; background: transparent; accent-color: #22d3ee; }
+.lib-player select, .lib-item select { max-width: 220px; background: #0e1422; border: 1px solid #38465f; border-radius: 7px; padding: 3px 6px; color: #dbe4f3; }
+.lib-note { flex: none; padding: 0 16px 2px; font-size: 11px; color: #8391aa; }
+.lib-note.is-msg { color: #67e8f9; }
+.lib-key.is-liked svg { fill: #4ade80; color: #4ade80; }
 
 .cc-pages { display: flex; align-items: center; }
 .cc-pages button { flex: 1; font-size: 14px; }

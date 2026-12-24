@@ -1,93 +1,253 @@
-// Browse your Spotify playlists and see which of those songs you have on this computer
-import React, { useState } from 'react';
-import { ExternalLink, Plus, RefreshCw } from 'lucide-react';
-import { Track } from '../../types';
-import { canSignIn, disconnect, findLocal, getClientId, isConnected, openLink, playlists, REDIRECT, setClientId, signIn, SpotifyList, SpotifySong, songs } from '../../utils/spotify';
+// Your Spotify account inside the library: lists, likes, artists and remote control of the Spotify app
+import React, { useEffect, useRef, useState } from 'react';
+import { ExternalLink, Heart, Image as ImageIcon, Pause, Play, Plus, Radio, RefreshCw, SkipBack, SkipForward, Upload } from 'lucide-react';
+import { Playlist, Track } from '../../types';
+import * as sp from '../../utils/spotify';
 
 const GUIDE = 'https://developer.spotify.com/documentation/web-api/tutorials/getting-started';
+const TABS = [['playlists', 'Playlists'], ['liked', 'Liked'], ['top', 'Your top songs'], ['recent', 'Recently played'], ['artists', 'Artists']] as const;
+type Tab = (typeof TABS)[number][0];
 
-export function SpotifyPane({ tracks, onMakeCrate }: { tracks: Track[]; onMakeCrate: (name: string, songs: Track[]) => void }) {
-  const [connected, setConnected] = useState(isConnected);
-  const [clientId, setId] = useState(getClientId);
-  const [lists, setLists] = useState<SpotifyList[] | null>(null);
-  const [open, setOpen] = useState<SpotifyList | null>(null);
-  const [rows, setRows] = useState<SpotifySong[]>([]);
-  const [busy, setBusy] = useState(false);
+export function SpotifyPane({ tracks, crates, queue, onAddToAutomix, onMakeCrate }: { tracks: Track[]; crates: Playlist[]; queue: Track[]; onAddToAutomix?: (songs: Track[]) => void; onMakeCrate: (name: string, songs: Track[]) => void }) {
+  const [connected, setConnected] = useState(sp.isConnected);
+  const [clientId, setId] = useState(sp.getClientId);
+  const [tab, setTab] = useState<Tab>('playlists');
+  const [lists, setLists] = useState<sp.SpotifyList[]>([]);
+  const [open, setOpen] = useState<sp.SpotifyList | null>(null);
+  const [rows, setRows] = useState<sp.SpotifySong[]>([]);
+  const [people, setPeople] = useState<{ followed: sp.SpotifyArtist[]; top: sp.SpotifyArtist[] } | null>(null);
+  const [mineSaved, setSavedUris] = useState<Set<string>>(new Set());
+  const [now, setNow] = useState<sp.SpotifyNow | null>(null);
+  const [devices, setDevices] = useState<sp.SpotifyDevice[]>([]);
+  const [crateId, setCrateId] = useState('');
+  const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
+  const request = useRef(0); // only the latest list asked for is shown
 
-  const run = async (work: () => Promise<void>) => {
-    setBusy(true);
+  const old = connected && sp.needsReconnect();
+  const ready = connected && !old;
+
+  const run = async (label: string, work: () => Promise<void>) => {
+    setBusy(label);
     setMessage('');
     try {
       await work();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Spotify could not be reached.');
     } finally {
-      setBusy(false);
+      setBusy('');
     }
   };
-  const load = () => run(async () => setLists([{ id: 'liked', name: 'Liked Songs' }, ...(await playlists())]));
-  const show = (list: SpotifyList) => run(async () => { setOpen(list); setRows([]); setRows(await songs(list.id)); });
 
-  React.useEffect(() => { if (connected) load(); }, [connected]);
+  const markSaved = async (uris: string[]) => {
+    const found = await sp.saved(uris);
+    setSavedUris((current) => new Set([...current, ...found]));
+  };
 
-  const found = rows.map((song) => ({ song, local: findLocal(song, tracks) }));
+  const load = (which: Tab, list: sp.SpotifyList | null = null) => {
+    const mine = ++request.current;
+    setTab(which);
+    setOpen(list);
+    setRows([]);
+    run('Reading from Spotify…', async () => {
+      if (which === 'artists') {
+        const found = await sp.artists();
+        if (mine !== request.current) return;
+        setPeople(found);
+        await markSaved([...found.followed, ...found.top].map((a) => a.uri));
+      } else if (which === 'playlists' && !list) {
+        const found = await sp.playlists();
+        if (mine === request.current) setLists(found);
+      } else {
+        const found = await sp.songs(list ? list.id : which);
+        if (mine !== request.current) return;
+        setRows(found);
+        await markSaved(found.flatMap((s) => (s.uri ? [s.uri] : [])));
+      }
+    });
+  };
+
+  const refreshPlayer = async () => {
+    const [current, list] = await Promise.all([sp.nowPlaying(), sp.devices()]);
+    setNow(current);
+    setDevices(list);
+  };
+
+  useEffect(() => { if (ready) load('playlists'); }, [ready]);
+  useEffect(() => {
+    if (!ready) return;
+    const tick = () => { if (!document.hidden) refreshPlayer().catch(() => {}); };
+    tick();
+    const timer = setInterval(tick, 8000);
+    return () => clearInterval(timer);
+  }, [ready]);
+
+  // Playback commands take a moment to show up on Spotify's side
+  const control = (work: () => Promise<unknown>) => run('', async () => {
+    await work();
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await refreshPlayer();
+  });
+
+  const toggleSaved = (uri: string) => run('', async () => {
+    const on = !mineSaved.has(uri);
+    await sp.setSaved(uri, on);
+    setSavedUris((current) => {
+      const next = new Set(current);
+      if (on) next.add(uri); else next.delete(uri);
+      return next;
+    });
+  });
+
+  const addToAutomix = () => {
+    const result = sp.matchForQueue(rows, tracks, queue);
+    if (result.add.length) onAddToAutomix?.(result.add);
+    setMessage(sp.queueMessage(listName, result));
+  };
+
+  const saveCrate = () => {
+    const crate = crates.find((c) => c.id === crateId);
+    if (!crate) return;
+    const songs = crate.tracks.slice(0, 200);
+    run('Looking up your songs…', async () => {
+      const added = await sp.makePlaylist(crate.name, songs, (done) => setBusy(`Looking up your songs… ${done} of ${songs.length}`));
+      setLists(await sp.playlists());
+      setMessage(`Private playlist "${crate.name}" made with ${added} of ${songs.length} songs.${crate.tracks.length > 200 ? ' Only the first 200 songs are used.' : ''}`);
+    });
+  };
+
+  const found = rows.map((song) => ({ song, local: sp.findLocal(song, tracks) }));
   const mine: Track[] = Array.from(new Set<Track>(found.flatMap((f) => (f.local ? [f.local] : []))));
+  const listName = open?.name ?? TABS.find((t) => t[0] === tab)![1];
+  const device = now?.device ?? devices.find((d) => d.active) ?? devices[0] ?? null;
+
+  const artistRow = (a: sp.SpotifyArtist) => {
+    const count = sp.countByArtist(a.name, tracks);
+    return (
+      <div key={a.id} className="lib-item">
+        <span className="lib-item-name">{a.name}</span>
+        <span className={count ? 'lib-have' : 'lib-muted'}>{count ? `${count} in your library` : 'None on this PC'}</span>
+        <button type="button" className="lib-key" aria-pressed={mineSaved.has(a.uri)} onClick={() => toggleSaved(a.uri)}>{mineSaved.has(a.uri) ? 'Following' : 'Follow'}</button>
+        {a.url && <button type="button" className="lib-key" onClick={() => sp.openLink(a.url!)} title="Open in Spotify" aria-label={`Open ${a.name} in Spotify`}><ExternalLink /></button>}
+      </div>
+    );
+  };
 
   return (
     <div id="spotify-pane" className="lib-table lib-pane">
       <div className="lib-pane-head">
         <span className="lt-spotify" aria-hidden="true"><i /><i /><i /></span>
         <strong>Spotify</strong>
-        <span className="lib-muted">Names and lists from Spotify. Spotify does not allow its music on the decks.</span>
+        {ready ? (
+          <div className="lib-tabs" role="tablist">
+            {TABS.map(([id, label]) => (
+              <button key={id} type="button" role="tab" data-sptab={id} aria-selected={tab === id} className={`lib-key ${tab === id ? 'lib-key--go' : ''}`} onClick={() => load(id)}>{label}</button>
+            ))}
+          </div>
+        ) : <span className="lib-muted">Spotify does not allow its music on the decks.</span>}
         <span className="lib-spacer" />
         {connected && (
           <>
-            <button type="button" className="lib-key" onClick={load} disabled={busy}><RefreshCw />Refresh</button>
-            <button type="button" className="lib-key" onClick={() => { disconnect(); setConnected(false); setLists(null); setOpen(null); setRows([]); }}>Disconnect</button>
+            {ready && <button type="button" className="lib-key" onClick={() => load(tab, open)} disabled={!!busy}><RefreshCw />Refresh</button>}
+            <button type="button" className="lib-key" onClick={() => { sp.disconnect(); setConnected(false); setLists([]); setOpen(null); setRows([]); setPeople(null); setNow(null); setDevices([]); setSavedUris(new Set()); setMessage(''); }}>Disconnect</button>
           </>
         )}
       </div>
 
-      {!connected ? (
+      {ready && (
+        <div id="spotify-player" className="lib-player">
+          <span className="lib-item-name" title="Plays in the Spotify app, not on the decks">
+            {now ? <>{now.title}<em>{now.artist}</em></> : <em>{devices.length ? 'Nothing playing in Spotify' : 'Open the Spotify app to control it from here'}</em>}
+          </span>
+          <button type="button" className="lib-key" aria-label="Previous song" disabled={!now} onClick={() => control(sp.previous)}><SkipBack /></button>
+          <button type="button" className="lib-key" aria-label={now?.playing ? 'Pause Spotify' : 'Play Spotify'} disabled={!now && !devices.length} onClick={() => control(() => (now?.playing ? sp.pause() : sp.play(undefined, device?.id)))}>{now?.playing ? <Pause /> : <Play />}</button>
+          <button type="button" className="lib-key" aria-label="Next song" disabled={!now} onClick={() => control(sp.next)}><SkipForward /></button>
+          {device?.volume != null && (
+            <input type="range" min={0} max={100} key={`${device.id}-${device.volume}`} defaultValue={device.volume} aria-label="Spotify volume" onPointerUp={(e) => { const v = Number(e.currentTarget.value); control(() => sp.setVolume(v)); }} onKeyUp={(e) => { const v = Number(e.currentTarget.value); control(() => sp.setVolume(v)); }} />
+          )}
+          {devices.length > 0 && (
+            <select value={device?.id ?? ''} aria-label="Spotify device" onChange={(e) => { const id = e.target.value; control(() => sp.transfer(id)); }}>
+              {devices.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          )}
+        </div>
+      )}
+
+      {ready && (message || busy) && <p className={`lib-note ${busy ? '' : 'is-msg'}`} role="status">{busy || message}</p>}
+
+      {!ready ? (
         <div className="lib-pane-body">
-          <ol className="lib-steps">
-            <li>Open <button type="button" className="lib-link" onClick={() => openLink(GUIDE)}>Spotify's getting started guide</button> and create an app. Your account needs Spotify Premium.</li>
-            <li>In that app, add this Redirect URI: <code>{REDIRECT}</code></li>
-            <li>Tick Web API, save, then copy the app's Client ID into the box below.</li>
-          </ol>
-          <form className="lib-item" onSubmit={(e) => { e.preventDefault(); setClientId(clientId); run(async () => { await signIn(); setConnected(true); }); }}>
+          {old ? (
+            <p>This update adds likes, artists, top songs, playlist saving and remote control. Spotify needs you to approve the new permissions once.</p>
+          ) : (
+            <ol className="lib-steps">
+              <li>Open <button type="button" className="lib-link" onClick={() => sp.openLink(GUIDE)}>Spotify's getting started guide</button> and create an app. Your account needs Spotify Premium.</li>
+              <li>In that app, add this Redirect URI: <code>{sp.REDIRECT}</code></li>
+              <li>Tick Web API, save, then copy the app's Client ID into the box below.</li>
+            </ol>
+          )}
+          <form className="lib-item" onSubmit={(e) => { e.preventDefault(); sp.setClientId(clientId); run('Waiting for your browser…', async () => { await sp.signIn(); setConnected(true); }); }}>
             <input id="spotify-client" className="lib-item-name" placeholder="Client ID" value={clientId} onChange={(e) => setId(e.target.value)} />
-            <button type="submit" className="lib-key lib-key--go" disabled={!clientId.trim() || busy || !canSignIn()}>{busy ? 'Waiting for your browser…' : 'Connect'}</button>
+            <button type="submit" className="lib-key lib-key--go" disabled={!clientId.trim() || !!busy || !sp.canSignIn()}>{busy || (old ? 'Reconnect' : 'Connect')}</button>
           </form>
-          {!canSignIn() && <p>Connecting works in the LazyDJ desktop window. Close LazyDJ fully and open it again if you have just updated.</p>}
+          {!sp.canSignIn() && <p>Connecting works in the LazyDJ desktop window. Close LazyDJ fully and open it again if you have just updated.</p>}
           {message && <p className="fx-error">{message}</p>}
         </div>
       ) : (
         <div className="lib-split">
-          <div className="lib-pane-body lib-lists">
-            {lists?.map((list) => (
-              <button key={list.id} type="button" className={`lt-row ${open?.id === list.id ? 'is-on' : ''}`} onClick={() => show(list)}>
-                <span className="lt-name">{list.name}</span>{list.total !== undefined && <span className="lt-count">{list.total}</span>}
-              </button>
-            ))}
-          </div>
+          {tab === 'playlists' && (
+            <div className="lib-pane-body lib-lists">
+              {lists.map((list) => (
+                <button key={list.id} type="button" className={`lt-row ${open?.id === list.id ? 'is-on' : ''}`} onClick={() => load('playlists', list)}>
+                  <span className="lt-name">{list.name}</span>{list.total !== undefined && <span className="lt-count">{list.total}</span>}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="lib-pane-body">
-            {message && <p className="fx-error">{message}</p>}
-            {busy && <p>Reading from Spotify…</p>}
-            {!open && !busy && <p>Pick a playlist on the left.</p>}
-            {open && rows.length > 0 && (
+            {tab === 'playlists' && !open && (
+              <>
+                <p>Pick a playlist on the left, or save one of your crates to Spotify.</p>
+                <div className="lib-item">
+                  <span className="lib-item-name">
+                    <select id="spotify-crate" value={crateId} onChange={(e) => setCrateId(e.target.value)} aria-label="Crate to save">
+                      <option value="">Choose a crate</option>
+                      {crates.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.tracks.length})</option>)}
+                    </select>
+                  </span>
+                  <button type="button" className="lib-key lib-key--go" disabled={!crateId || !!busy} onClick={saveCrate}><Upload />Save as private playlist</button>
+                </div>
+              </>
+            )}
+            {tab === 'artists' && people && (
+              <>
+                <h4>Artists you follow ({people.followed.length})</h4>
+                {people.followed.map(artistRow)}
+                <h4>Your top artists</h4>
+                {people.top.map(artistRow)}
+              </>
+            )}
+            {tab !== 'artists' && rows.length > 0 && (
               <div className="lib-item">
-                <span className="lib-item-name">{open.name}: {mine.length} of {rows.length} songs are in your library</span>
-                {open.url && <button type="button" className="lib-key" onClick={() => openLink(open.url!)}><ExternalLink />Open in Spotify</button>}
-                <button type="button" className="lib-key lib-key--go" disabled={!mine.length} onClick={() => { onMakeCrate(open.name, mine); setMessage(''); }}><Plus />Make crate from my songs</button>
+                <span className="lib-item-name">{listName}: {mine.length} of {rows.length} songs are in your library</span>
+                {open && (
+                  <label className="lib-key" title="Choose a picture for this playlist">
+                    <ImageIcon />Set cover
+                    <input type="file" accept="image/*" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file && window.confirm(`Replace the cover of "${open.name}" on Spotify?`)) run('Uploading the cover…', async () => { await sp.setCover(open.id, file); setMessage('Cover updated.'); }); }} />
+                  </label>
+                )}
+                {open?.url && <button type="button" className="lib-key" onClick={() => sp.openLink(open.url!)}><ExternalLink />Open in Spotify</button>}
+                <button type="button" className="lib-key lib-key--go" disabled={!mine.length} onClick={() => onMakeCrate(listName, mine)}><Plus />Make crate from my songs</button>
+                {onAddToAutomix && <button type="button" id="btn-spotify-automix" className="lib-key lib-key--go" disabled={!mine.length} onClick={addToAutomix}><Radio />Add to Auto Mix</button>}
               </div>
             )}
-            {found.map(({ song, local }) => (
+            {tab !== 'artists' && found.map(({ song, local }) => (
               <div key={song.id} className="lib-item">
+                {song.uri && <button type="button" className="lib-key" onClick={() => control(() => sp.play([song.uri!], device?.id))} title="Play in the Spotify app" aria-label={`Play ${song.title} in Spotify`}><Play /></button>}
                 <span className="lib-item-name">{song.title}<em>{song.artist}</em></span>
                 <span className={local ? 'lib-have' : 'lib-muted'}>{local ? 'In your library' : 'Not on this PC'}</span>
-                {song.url && <button type="button" className="lib-key" onClick={() => openLink(song.url!)} title="Open in Spotify" aria-label={`Open ${song.title} in Spotify`}><ExternalLink /></button>}
+                {song.uri && <button type="button" className={`lib-key ${mineSaved.has(song.uri) ? 'is-liked' : ''}`} aria-pressed={mineSaved.has(song.uri)} onClick={() => toggleSaved(song.uri!)} title={mineSaved.has(song.uri) ? 'Remove from Liked Songs' : 'Add to Liked Songs'} aria-label={`Like ${song.title}`}><Heart /></button>}
+                {song.url && <button type="button" className="lib-key" onClick={() => sp.openLink(song.url!)} title="Open in Spotify" aria-label={`Open ${song.title} in Spotify`}><ExternalLink /></button>}
               </div>
             ))}
           </div>
