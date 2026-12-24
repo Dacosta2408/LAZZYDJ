@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Track, SmartCrateCriteria } from '../../types';
+import { matchesSmart } from '../../utils/smartCrate';
 import { Zap, X, Check, Sliders, Music, Activity, Star, Layers } from 'lucide-react';
 
 interface SmartCrateModalProps {
@@ -56,38 +57,15 @@ export const SmartCrateModal: React.FC<SmartCrateModalProps> = ({
   }, [tracks]);
 
   // Live preview of matching tracks
-  const matchingTracks = useMemo(() => {
-    return tracks.filter((t) => {
-      // BPM filter
-      if (bpmEnabled) {
-        if (t.bpm < minBpm || t.bpm > maxBpm) return false;
-      }
-      // Genre filter
-      if (genreEnabled) {
-        let matchesGenre = false;
-        const lowerGenre = (t.genre || '').toLowerCase();
-        if (genreMatchText.trim() && lowerGenre.includes(genreMatchText.toLowerCase().trim())) {
-          matchesGenre = true;
-        }
-        if (selectedGenres.length > 0 && selectedGenres.some((g) => lowerGenre.includes(g.toLowerCase()))) {
-          matchesGenre = true;
-        }
-        if (!genreMatchText.trim() && selectedGenres.length === 0) {
-          matchesGenre = true; // no sub-filter specified
-        }
-        if (!matchesGenre) return false;
-      }
-      // Key filter
-      if (keyEnabled && selectedKeys.length > 0) {
-        if (!selectedKeys.includes(t.camelotKey)) return false;
-      }
-      // Rating filter
-      if (ratingEnabled) {
-        if ((t.rating || 0) < minRating) return false;
-      }
-      return true;
-    });
-  }, [tracks, bpmEnabled, minBpm, maxBpm, genreEnabled, selectedGenres, genreMatchText, keyEnabled, selectedKeys, ratingEnabled, minRating]);
+  const matchingTracks = useMemo(
+    () => tracks.filter((t) => matchesSmart(t, {
+      bpmEnabled, minBpm, maxBpm,
+      genreEnabled, genres: selectedGenres, genreMatchText,
+      keyEnabled, camelotKeys: selectedKeys,
+      minRatingEnabled: ratingEnabled, minRating,
+    })),
+    [tracks, bpmEnabled, minBpm, maxBpm, genreEnabled, selectedGenres, genreMatchText, keyEnabled, selectedKeys, ratingEnabled, minRating]
+  );
 
   if (!isOpen) return null;
 

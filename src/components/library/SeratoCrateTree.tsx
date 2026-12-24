@@ -25,7 +25,8 @@ interface SeratoCrateTreeProps {
   playlists: Playlist[];
   activePlaylistId: string;
   onSelectPlaylist: (id: string) => void;
-  onCreatePlaylist: (name: string, isSmart?: boolean) => void;
+  onCreatePlaylist: (name: string) => void;
+  onCreateSmart: () => void;
   onDeletePlaylist: (id: string) => void;
   onAddFolder: () => void;
   onDropOnCrate?: (playlistId: string, trackId: string) => void;
@@ -41,6 +42,7 @@ export const SeratoCrateTree: React.FC<SeratoCrateTreeProps> = ({
   activePlaylistId,
   onSelectPlaylist,
   onCreatePlaylist,
+  onCreateSmart,
   onDeletePlaylist,
   onAddFolder,
   onDropOnCrate,
@@ -51,17 +53,15 @@ export const SeratoCrateTree: React.FC<SeratoCrateTreeProps> = ({
   onSelectView,
 }) => {
   const [isCreatingCrate, setIsCreatingCrate] = useState(false);
-  const [isCreatingSmartCrate, setIsCreatingSmartCrate] = useState(false);
   const [newCrateName, setNewCrateName] = useState('');
   const [isPlaylistsExpanded, setIsPlaylistsExpanded] = useState(true);
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCrateName.trim()) return;
-    onCreatePlaylist(newCrateName.trim(), isCreatingSmartCrate);
+    onCreatePlaylist(newCrateName.trim());
     setNewCrateName('');
     setIsCreatingCrate(false);
-    setIsCreatingSmartCrate(false);
   };
 
   return (
@@ -73,7 +73,6 @@ export const SeratoCrateTree: React.FC<SeratoCrateTreeProps> = ({
           <button
             onClick={() => {
               setIsCreatingCrate(true);
-              setIsCreatingSmartCrate(false);
             }}
             className="text-cyan-400 hover:text-cyan-300 p-0.5 hover:bg-slate-800 rounded transition-colors"
             title="Create New Crate"
@@ -164,7 +163,7 @@ export const SeratoCrateTree: React.FC<SeratoCrateTreeProps> = ({
         <form onSubmit={handleCreateSubmit} className="p-1.5 bg-slate-900 border-b border-cyan-800 flex items-center gap-1">
           <input
             type="text"
-            placeholder={isCreatingSmartCrate ? 'Smart Crate Name...' : 'Crate Name...'}
+            placeholder="Crate Name..."
             value={newCrateName}
             onChange={(e) => setNewCrateName(e.target.value)}
             autoFocus
@@ -267,7 +266,6 @@ export const SeratoCrateTree: React.FC<SeratoCrateTreeProps> = ({
         <button
           onClick={() => {
             setIsCreatingCrate(true);
-            setIsCreatingSmartCrate(false);
           }}
           className="flex-1 py-1 px-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[10px] font-bold flex items-center justify-center gap-1 transition-colors"
           title="Add normal DJ Crate"
@@ -277,12 +275,9 @@ export const SeratoCrateTree: React.FC<SeratoCrateTreeProps> = ({
         </button>
 
         <button
-          onClick={() => {
-            setIsCreatingCrate(true);
-            setIsCreatingSmartCrate(true);
-          }}
+          onClick={onCreateSmart}
           className="flex-1 py-1 px-1.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 text-[10px] font-bold flex items-center justify-center gap-1 transition-colors"
-          title="Add Smart Crate"
+          title="A crate that fills itself from rules you choose"
         >
           <Zap className="w-3 h-3 text-amber-400" />
           <span>+ Smart</span>

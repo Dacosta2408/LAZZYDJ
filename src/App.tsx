@@ -22,6 +22,8 @@ import { useAutomix } from './hooks/useAutomix';
 import { useMidiController } from './hooks/useMidiController';
 import { MidiModal } from './components/MidiModal';
 import { SettingsModal } from './components/SettingsModal';
+import { matchesSmart } from './utils/smartCrate';
+import { Backup, makeBackup, readBackup } from './utils/backup';
 import { Settings, getSettings, updateSettings, useSettings } from './utils/settings';
 import { AutomixPanel } from './components/AutomixPanel';
 import { useWorkspaceSplitter, WorkspaceResizeHandle } from './components/WorkspaceSplitter';
@@ -126,8 +128,12 @@ export default function App() {
   // Master Track Repository
   const [tracks, setTracks] = useState<Track[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  // Smart crates are filled from their rules every time the library changes
+  const shownPlaylists = useMemo(
+    () => playlists.map((p) => (p.smartCriteria ? { ...p, tracks: tracks.filter((t) => matchesSmart(t, p.smartCriteria!)) } : p)),
+    [playlists, tracks]
+  );
   const [activePlaylistId, setActivePlaylistId] = useState('pl-all');
-  const [lastCloudSync, setLastCloudSync] = useState<string | null>(null);
   const settings = useSettings();
   const isWaveformVisible = settings.showWaveforms;
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -458,7 +464,7 @@ export default function App() {
   const startAutomixSession = useCallback(() => {
     const engine = automixHook.engine;
     if (engine.isRunning()) return true;
-    const playlist = playlists.find((p) => p.id === activePlaylistId) || playlists[0];
+    const playlist = shownPlaylists.find((p) => p.id === activePlaylistId) || shownPlaylists[0];
     const candidates = (playlist?.tracks?.length ? playlist.tracks : tracks)
       .filter((t) => t && canLoadAudio(t) && t.bpm > 0 && t.duration > 0);
     if (candidates.length < 2) {
@@ -480,7 +486,7 @@ export default function App() {
       .then(begin)
       .catch(() => setAutomixNotice('A song in this playlist could not be opened.'));
     return true;
-  }, [playlists, activePlaylistId, tracks, deckA.isPlaying, deckA.track, deckB.isPlaying, deckB.track, automixHook]);
+  }, [shownPlaylists, activePlaylistId, tracks, deckA.isPlaying, deckA.track, deckB.isPlaying, deckB.track, automixHook]);
 
   const handleTriggerAutomix = useCallback(() => {
     if (automixHook.engine.isRunning()) automixHook.triggerTransition();
@@ -606,7 +612,7 @@ export default function App() {
           return track;
         });
         addToLibrary(restored);
-        const crates: Array<{ id: string; name: string; color?: string; iconType?: Playlist['iconType']; trackIds: string[] }> =
+        const crates: Array<{ id: string; name: string; color?: string; iconType?: Playlist['iconType']; smartCriteria?: Playlist['smartCriteria']; trackIds: string[] }> =
           JSON.parse(localStorage.getItem('lazzydj.crates') || '[]');
         setPlaylists((prev) => {
           const all = prev.find((p) => p.id === 'pl-all')?.tracks ?? [];
@@ -633,7 +639,7 @@ export default function App() {
     if (!libraryReady) return;
     const crates = playlists
       .filter((p) => p.isCustom)
-      .map(({ id, name, color, iconType, tracks: songs }) => ({ id, name, color, iconType, trackIds: songs.map((t) => t.id) }));
+      .map(({ id, name, color, iconType, smartCriteria, tracks: songs }) => ({ id, name, color, iconType, smartCriteria, trackIds: songs.map((t) => t.id) }));
     localStorage.setItem('lazzydj.crates', JSON.stringify(crates));
   }, [playlists, libraryReady]);
 
@@ -646,7 +652,7 @@ export default function App() {
         const id = `pl-custom-folder-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         return [...prev, { id, name: match.name, tracks: [current], isCustom: true, iconType: 'crate' as const, color: '#06b6d4' }];
       }
-      if (crate.tracks.some((t) => t.id === track.id)) return prev;
+      if (crate.smartCriteria || crate.tracks.some((t) => t.id === track.id)) return prev;
       return prev.map((p) => (p === crate ? { ...p, tracks: [...p.tracks, current] } : p));
     });
   }, []);
@@ -721,13 +727,13 @@ export default function App() {
   // Previous / next song from the list shown in the library
   const stepTrack = useCallback((deckId: DeckId, direction: 1 | -1) => {
     const current = audioEngine.getDeck(deckId).track;
-    const playlist = playlists.find((p) => p.id === activePlaylistId);
+    const playlist = shownPlaylists.find((p) => p.id === activePlaylistId);
     let list = (playlist?.tracks ?? tracks).filter(canLoadAudio);
     if (!list.some((t) => t.id === current?.id)) list = tracks.filter(canLoadAudio);
     if (!list.length) return;
     const index = list.findIndex((t) => t.id === current?.id);
     handleLoadTrackToDeck(deckId, list[(index + direction + list.length) % list.length]);
-  }, [playlists, activePlaylistId, tracks, handleLoadTrackToDeck]);
+  }, [shownPlaylists, activePlaylistId, tracks, handleLoadTrackToDeck]);
 
   const handleEject = useCallback((deckId: DeckId) => {
     deckRequestRef.current[deckId] = (deckRequestRef.current[deckId] ?? 0) + 1;
@@ -777,18 +783,19 @@ export default function App() {
     };
   }, []);
 
-  const handleCreatePlaylist = useCallback((name: string, isSmart?: boolean) => {
+  const handleCreatePlaylist = useCallback((name: string, smartCriteria?: Playlist['smartCriteria']) => {
     const newPl: Playlist = {
-      id: `pl-${isSmart ? 'smart-' : 'custom-'}${Date.now()}`,
+      id: `pl-${smartCriteria ? 'smart-' : 'custom-'}${Date.now()}`,
       name,
-      tracks: isSmart ? tracks.filter(t => t.bpm >= 124 && t.bpm <= 128) : [],
+      tracks: [],
+      smartCriteria,
       isCustom: true,
-      iconType: isSmart ? 'smart' : 'crate',
-      color: isSmart ? '#f59e0b' : '#06b6d4',
+      iconType: smartCriteria ? 'smart' : 'crate',
+      color: smartCriteria ? '#f59e0b' : '#06b6d4',
     };
     setPlaylists((prev) => [...prev, newPl]);
     setActivePlaylistId(newPl.id);
-  }, [tracks]);
+  }, []);
 
   const handleDeletePlaylist = useCallback((id: string) => {
     setPlaylists((prev) => prev.filter((p) => p.id !== id));
@@ -807,47 +814,61 @@ export default function App() {
     );
   }, []);
 
-  const handleCloudSync = useCallback(() => {
-    setLastCloudSync(new Date().toLocaleTimeString());
-    try {
-      localStorage.setItem('lazzydj_playlists', JSON.stringify(playlists.map(p => ({ id: p.id, name: p.name }))));
-    } catch {
-      // ignore
+  const tracksRef = useRef(tracks);
+  tracksRef.current = tracks;
+
+  // Measure tempo, key and waveform again for every song added from this computer
+  const handleAnalyzeLibrary = useCallback(async (onProgress: (done: number, total: number) => void) => {
+    const mine = tracksRef.current.filter((t) => t.source === 'local' && canLoadAudio(t));
+    if (!mine.length) {
+      setLibraryNotice('Add your own songs first, then press Analyze.');
+      return;
     }
-  }, [playlists]);
+    let failed = 0;
+    onProgress(0, mine.length);
+    for (const [index, track] of mine.entries()) {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      try {
+        const result = await audioEngine.analyzeTrack(track);
+        const latest = tracksRef.current.find((t) => t.id === track.id);
+        if (latest) handleUpdateTrack({ ...latest, ...result, audioBuffer: track.audioBuffer });
+      } catch (err) {
+        console.error('Could not analyze:', track.title, err);
+        failed++;
+      }
+      audioEngine.releaseUnusedAudio();
+      onProgress(index + 1, mine.length);
+    }
+    setLibraryNotice(`Analyzed ${mine.length - failed} songs.${failed ? ` ${failed} could not be read.` : ''}`);
+  }, [handleUpdateTrack]);
 
   const handleExportLibrary = useCallback(() => {
-    const data = {
-      version: '2.0',
-      exportedAt: new Date().toISOString(),
-      playlists,
-      tracksCount: tracks.length,
-    };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(makeBackup(shownPlaylists, tracks), null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `LazzyDJ_Library_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `LazyDJ_Backup_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-  }, [playlists, tracks.length]);
+  }, [shownPlaylists, tracks]);
 
-  const handleImportLibrary = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportLibrary = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = ''; // lets the same file be picked again
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const json = JSON.parse(event.target?.result as string);
-        if (json.playlists) {
-          alert(`Successfully imported backup containing ${json.playlists.length} playlists.`);
-        }
-      } catch {
-        alert('Invalid JSON playlist file.');
-      }
-    };
-    reader.readAsText(file);
-  }, []);
+    try {
+      const result = readBackup(JSON.parse(await file.text()) as Backup, playlists, tracks);
+      setPlaylists(result.playlists);
+      result.changed.forEach(handleUpdateTrack);
+      setLibraryNotice(
+        `Restored ${result.crates} crates and ${result.found} songs' details.` +
+        (result.missing ? ` ${result.missing} songs in the backup are not in your library; add them and import again.` : '')
+      );
+    } catch (err) {
+      console.error('Could not read the backup:', err);
+      setLibraryNotice('That file is not a LazyDJ backup.');
+    }
+  }, [playlists, tracks, handleUpdateTrack]);
 
   // MiniController Floating HUD state
   const [showMiniController, setShowMiniController] = useState(false);
@@ -1311,7 +1332,7 @@ export default function App() {
         <div id="library-pane" className="library-pane w-full min-w-0 p-2 pt-1 flex flex-col">
           <LibraryManager
             tracks={tracks}
-            playlists={playlists}
+            playlists={shownPlaylists}
             activePlaylistId={activePlaylistId}
             onSelectPlaylist={setActivePlaylistId}
             onCreatePlaylist={handleCreatePlaylist}
@@ -1324,8 +1345,7 @@ export default function App() {
             deckBTrackId={deckB.track?.id}
             deckABpm={deckA.bpm}
             deckBBpm={deckB.bpm}
-            onCloudSync={handleCloudSync}
-            lastCloudSync={lastCloudSync}
+            onAnalyzeLibrary={handleAnalyzeLibrary}
             onExportLibrary={handleExportLibrary}
             onImportLibrary={handleImportLibrary}
             onUpdateTrack={handleUpdateTrack}

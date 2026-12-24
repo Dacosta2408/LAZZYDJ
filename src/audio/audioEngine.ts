@@ -785,6 +785,14 @@ class AudioEngine {
     return { left, right, isClipping };
   }
 
+  // Measure tempo, key and waveform of a saved song again
+  public async analyzeTrack(track: Track) {
+    const audioBuffer = await ensureAudio(track, this.getContext());
+    const { bpm } = gridFor({ audioBuffer, bpm: detectBpm(audioBuffer) } as Track);
+    const keyInfo = detectKey(audioBuffer);
+    return { bpm, key: keyInfo.key, camelotKey: keyInfo.camelot, waveformData: extractWaveformData(audioBuffer, 220) };
+  }
+
   // User Hard Drive audio file decoder
   public async decodeLocalFile(file: File): Promise<Track> {
     const ctx = this.getContext();

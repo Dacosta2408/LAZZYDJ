@@ -4,6 +4,7 @@ import { evaluateHarmonicMix } from '../audio/analyzer';
 import { audioEngine } from '../audio/audioEngine';
 import { ImportItem, TRACK_DRAG_TYPE, itemsFromDrop } from '../utils/importFiles';
 import { SeratoCrateTree } from './library/SeratoCrateTree';
+import { SmartCrateModal } from './library/SmartCrateModal';
 import { SeratoPreparePane } from './library/SeratoPreparePane';
 import { SeratoHistoryPane, HistoryItem } from './library/SeratoHistoryPane';
 import { SeratoWaveformPreview } from './library/SeratoWaveformPreview';
@@ -51,7 +52,7 @@ export interface LibraryManagerProps {
   playlists: Playlist[];
   activePlaylistId: string;
   onSelectPlaylist: (id: string) => void;
-  onCreatePlaylist: (name: string, isSmart?: boolean) => void;
+  onCreatePlaylist: (name: string, smartCriteria?: Playlist['smartCriteria']) => void;
   onDeletePlaylist: (id: string) => void;
   onLoadTrackToDeck: (deckId: 'A' | 'B' | 'C' | 'D', track: Track) => void;
   onAddTracksFromFiles: (files: FileList | File[] | ImportItem[]) => Promise<unknown>;
@@ -63,8 +64,7 @@ export interface LibraryManagerProps {
   deckBTrackId?: string;
   deckABpm?: number;
   deckBBpm?: number;
-  onCloudSync: () => void;
-  lastCloudSync: string | null;
+  onAnalyzeLibrary: (onProgress: (done: number, total: number) => void) => Promise<void>;
   onExportLibrary: () => void;
   onImportLibrary: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onUpdateTrack?: (updatedTrack: Track) => void;
@@ -92,6 +92,17 @@ export interface LibraryManagerProps {
   isLibraryMaximized?: boolean;
   onToggleLibraryMaximize?: () => void;
   className?: string;
+}
+
+type PlayedSong = { id: string; deck: 'A' | 'B' | 'C' | 'D'; timestamp: string };
+
+function readList<T>(key: string): T[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
 }
 
 type SortField = 'index' | 'title' | 'artist' | 'bpm' | 'key' | 'duration' | 'rating' | 'genre' | 'year';
@@ -124,8 +135,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   deckBTrackId,
   deckABpm = 126,
   deckBBpm = 126,
-  onCloudSync,
-  lastCloudSync,
+  onAnalyzeLibrary,
   onExportLibrary,
   onImportLibrary,
   onUpdateTrack,
@@ -215,20 +225,37 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   const [previewOffset, setPreviewOffset] = useState<number>(0);
 
   // Staged Prepare tracks
-  const [prepareTracks, setPrepareTracks] = useState<Track[]>([]);
+  const [prepareIds, setPrepareIds] = useState<string[]>(() => readList('lazzydj.prepare'));
+  const prepareTracks = useMemo(
+    () => prepareIds.map((id) => tracks.find((t) => t.id === id)).filter((t): t is Track => !!t),
+    [prepareIds, tracks]
+  );
 
   // Session History
-  const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
+  const [history, setHistory] = useState<PlayedSong[]>(() => readList('lazzydj.history'));
+  const historyItems = useMemo(
+    () => history.flatMap<HistoryItem>(({ id, deck, timestamp }) => {
+      const track = tracks.find((t) => t.id === id);
+      return track ? [{ track, deck, timestamp }] : [];
+    }),
+    [history, tracks]
+  );
+  useEffect(() => { localStorage.setItem('lazzydj.prepare', JSON.stringify(prepareIds)); }, [prepareIds]);
+  useEffect(() => { localStorage.setItem('lazzydj.history', JSON.stringify(history)); }, [history]);
+  const logPlayed = (track: Track, deck: PlayedSong['deck']) => {
+    const timestamp = new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    setHistory((prev) => [{ id: track.id, deck, timestamp }, ...prev].slice(0, 300));
+  };
+  const [isSmartOpen, setIsSmartOpen] = useState(false);
   const [playedTrackIds, setPlayedTrackIds] = useState<Set<string>>(new Set());
 
   // Analyze Files feature
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzeProgress, setAnalyzeProgress] = useState(0);
   const [analyzedCount, setAnalyzedCount] = useState(0);
+  const [analyzeTotal, setAnalyzeTotal] = useState(0);
 
   // UI status
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [syncSuccessMsg, setSyncSuccessMsg] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [isLoadingFiles, setIsLoadingFiles] = useState(false);
   const [enqueuedFeedbackId, setEnqueuedFeedbackId] = useState<string | null>(null);
@@ -418,39 +445,23 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
     }
   };
 
-  // Cloud Sync
-  const handleTriggerSync = () => {
-    setIsSyncing(true);
-    onCloudSync();
-    setTimeout(() => {
-      setIsSyncing(false);
-      setSyncSuccessMsg(true);
-      setTimeout(() => setSyncSuccessMsg(false), 3000);
-    }, 1200);
-  };
-
   // Serato Analyze Files Action
-  const handleAnalyzeFiles = () => {
-    if (isAnalyzing || tracks.length === 0) return;
+  const handleAnalyzeFiles = async () => {
+    if (isAnalyzing) return;
     setIsAnalyzing(true);
     setAnalyzeProgress(0);
     setAnalyzedCount(0);
-
-    const total = tracks.length;
-    let current = 0;
-
-    const interval = setInterval(() => {
-      current++;
-      setAnalyzedCount(current);
-      setAnalyzeProgress(Math.round((current / total) * 100));
-
-      if (current >= total) {
-        clearInterval(interval);
-        setTimeout(() => {
-          setIsAnalyzing(false);
-        }, 600);
-      }
-    }, 280);
+    let total = 0;
+    try {
+      await onAnalyzeLibrary((done, count) => {
+        total = count;
+        setAnalyzeTotal(total);
+        setAnalyzedCount(done);
+        setAnalyzeProgress(Math.round((done / count) * 100));
+      });
+    } finally {
+      setIsAnalyzing(false);
+    }
   };
 
   // Quick Audition / Pre-listen
@@ -490,17 +501,17 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   // Add to Serato Prepare
   const handleAddToPrepare = (track: Track) => {
     if (!prepareTracks.some((t) => t.id === track.id)) {
-      setPrepareTracks((prev) => [...prev, track]);
+      setPrepareIds((prev) => [...prev, track.id]);
     }
     // Briefly notify or ensure prepare count is visible
   };
 
   const handleRemoveFromPrepare = (trackId: string) => {
-    setPrepareTracks((prev) => prev.filter((t) => t.id !== trackId));
+    setPrepareIds((prev) => prev.filter((id) => id !== trackId));
   };
 
   const handleClearPrepare = () => {
-    setPrepareTracks([]);
+    setPrepareIds([]);
   };
 
   // Handle Enqueue to Automix with instant feedback
@@ -522,10 +533,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
     audioEngine.stopPreviewTrack();
     setPreviewTrackId(null);
 
-    // Add to session history
-    const now = new Date();
-    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    setHistoryItems((prev) => [{ track, deck: deckId, timestamp: timeStr }, ...prev]);
+    logPlayed(track, deckId);
     setPlayedTrackIds((prev) => new Set(prev).add(track.id));
 
     onLoadTrackToDeck(deckId, track);
@@ -535,8 +543,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   useEffect(() => {
     if (!droppedLoad) return;
     const { track, deckId } = droppedLoad;
-    const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    setHistoryItems((prev) => [{ track, deck: deckId, timestamp }, ...prev]);
+    logPlayed(track, deckId);
     setPlayedTrackIds((prev) => new Set(prev).add(track.id));
   }, [droppedLoad?.n]);
 
@@ -618,6 +625,14 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
         onChange={handleFileInputChange}
         {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
       />
+      {isSmartOpen && (
+        <SmartCrateModal
+          isOpen
+          onClose={() => setIsSmartOpen(false)}
+          tracks={tracks}
+          onCreateSmartCrate={(name, criteria) => onCreatePlaylist(name, criteria)}
+        />
+      )}
       <input
         ref={jsonImportRef}
         type="file"
@@ -789,7 +804,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
           >
             <Activity className={`w-3.5 h-3.5 ${isAnalyzing ? 'animate-spin text-amber-400' : 'text-amber-400'}`} />
             <span className="hidden sm:inline">
-              {isAnalyzing ? `[${analyzedCount}/${tracks.length}] ${analyzeProgress}%` : 'Analyze'}
+              {isAnalyzing ? `[${analyzedCount}/${analyzeTotal}] ${analyzeProgress}%` : 'Analyze'}
             </span>
           </button>
 
@@ -827,22 +842,6 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
           >
             <Upload className="w-3 h-3 text-cyan-400" />
             <span className="hidden md:inline">+ Files</span>
-          </button>
-
-          {/* Cloud Sync */}
-          <button
-            id="btn-cloud-sync"
-            onClick={handleTriggerSync}
-            disabled={isSyncing}
-            className={`p-1 md:px-2 md:py-1 rounded text-xs flex items-center gap-1 border transition-all cursor-pointer ${
-              syncSuccessMsg
-                ? 'bg-emerald-950 text-emerald-300 border-emerald-500'
-                : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700'
-            }`}
-            title="Sync crates & hot cue metadata"
-          >
-            <Cloud className={`w-3.5 h-3.5 ${isSyncing ? 'animate-bounce text-cyan-400' : 'text-sky-400'}`} />
-            <span className="hidden md:inline">{isSyncing ? 'Syncing...' : syncSuccessMsg ? 'Synced' : 'Sync'}</span>
           </button>
 
           {/* UTILITY PANELS SELECTOR GROUP */}
@@ -942,12 +941,21 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
             </button>
           )}
 
+          <button
+            id="btn-import-library"
+            onClick={() => jsonImportRef.current?.click()}
+            className="p-1 bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 rounded transition-colors cursor-pointer"
+            title="Restore crates, ratings and cue points from a backup file"
+          >
+            <Upload className="w-3.5 h-3.5" />
+          </button>
+
           {/* Export JSON backup */}
           <button
             id="btn-export-library"
             onClick={onExportLibrary}
             className="p-1 bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 rounded transition-colors cursor-pointer"
-            title="Backup library configuration to JSON"
+            title="Back up crates, ratings and cue points to a file"
           >
             <Download className="w-3.5 h-3.5" />
           </button>
@@ -992,6 +1000,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
               activePlaylistId={activePlaylistId}
               onSelectPlaylist={onSelectPlaylist}
               onCreatePlaylist={onCreatePlaylist}
+              onCreateSmart={() => setIsSmartOpen(true)}
               onDeletePlaylist={onDeletePlaylist}
               onAddFolder={() => folderInputRef.current?.click()}
               onDropOnCrate={onDropOnCrate}
@@ -1759,7 +1768,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                   <SeratoHistoryPane
                     historyItems={historyItems}
                     onLoadTrackToDeck={handleLoadTrack}
-                    onClearHistory={() => setHistoryItems([])}
+                    onClearHistory={() => setHistory([])}
                     isFourDeck={isFourDeck}
                   />
                 </div>
