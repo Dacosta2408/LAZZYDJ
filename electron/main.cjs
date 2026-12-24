@@ -12,6 +12,7 @@ function createWindow() {
     backgroundColor: '#0a0a0a',
     autoHideMenuBar: true,
     title: 'LazyDJ',
+    icon: path.join(__dirname, 'icon.ico'),
     frame: false, // the app's own top bar has the window buttons
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -73,6 +74,9 @@ ipcMain.handle('spotify:login', (event, url) => {
     timer = setTimeout(() => finish({ error: 'Sign-in took too long. Try again.' }), 180000);
   });
 });
+
+// Windows uses this to show the LazyDJ icon on the taskbar
+app.setAppUserModelId('com.lazydj.app');
 
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(allowed.includes(perm)));

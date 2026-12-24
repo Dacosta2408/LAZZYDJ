@@ -216,6 +216,7 @@ export const Deck: React.FC<DeckProps> = (props) => {
                   <line key={i} className="dk-minor" x1="100" y1="26" x2="100" y2="32" transform={`rotate(${i * 15} 100 100)`} />
                 ),
               )}
+              <circle className="dk-halo" cx="100" cy="100" r="71" />
               <circle className="dk-track" cx="100" cy="100" r="64" />
               <circle className="dk-done" cx="100" cy="100" r="64" pathLength="100" strokeDasharray={`${progress * 100} 100`} transform="rotate(-90 100 100)" />
             </svg>

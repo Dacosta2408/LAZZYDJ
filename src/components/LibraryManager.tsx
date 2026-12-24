@@ -2058,7 +2058,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
 
         {/* Right: Engine Status */}
         <div className="flex items-center gap-2">
-          <span className="text-slate-500 hidden sm:inline">LAZZYDJ AUDIO ENGINE</span>
+          <span className="text-slate-500 hidden sm:inline">LAZYDJ AUDIO ENGINE</span>
           <div className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
           <span className="text-emerald-400 font-bold">READY</span>
         </div>

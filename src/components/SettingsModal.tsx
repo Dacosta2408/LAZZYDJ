@@ -156,7 +156,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, a
 
           <section>
             <h3>Screen and window</h3>
-            <Choice label="Waveform style" value={waveStyle} options={WAVE_STYLES} onChange={setWaveStyle} />
+            <label className="st-row">
+              <span>Waveform style</span>
+              <select id="st-wave-style" value={waveStyle} onChange={(e) => setWaveStyle(e.target.value as typeof waveStyle)}>
+                {WAVE_STYLES.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+              </select>
+            </label>
             <Choice label="Top waveforms" value={settings.showWaveforms} options={[[true, 'Show'], [false, 'Hide']]} onChange={(showWaveforms) => updateSettings({ showWaveforms })} />
             <Choice label="Ask before closing while playing" value={settings.askBeforeClose} options={ON_OFF} onChange={(askBeforeClose) => updateSettings({ askBeforeClose })} />
 
