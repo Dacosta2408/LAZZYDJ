@@ -26,6 +26,7 @@ import { matchesSmart } from './utils/smartCrate';
 import { Backup, makeBackup, readBackup } from './utils/backup';
 import { Settings, getSettings, updateSettings, useSettings } from './utils/settings';
 import { AutomixPanel } from './components/AutomixPanel';
+import { LibraryDeckStrip } from './components/LibraryDeckStrip';
 import { useWorkspaceSplitter, WorkspaceResizeHandle } from './components/WorkspaceSplitter';
 
 function createInitialDeckState(deckId: 'A' | 'B' | 'C' | 'D', key: string, camelotKey: string): DeckState {
@@ -1067,7 +1068,7 @@ export default function App() {
     isDragging: isSplitterDragging,
     setIsDragging: setIsSplitterDragging,
     updateDeckHeight,
-  } = useWorkspaceSplitter({ minLibraryHeight: 280, splitterHeight: 40, defaultRatio: 0.55 });
+  } = useWorkspaceSplitter({ minLibraryHeight: 280, splitterHeight: 40, defaultRatio: 0.44 });
 
   const heightBeforeFour = useRef<number | null>(Number(localStorage.getItem('lazzydj.heightBeforeFour')) || null);
   useEffect(() => {
@@ -1208,12 +1209,14 @@ export default function App() {
         )}
 
         {/* 2. Master Waveforms (Stacked Real-Time Dual Running Waveform Canvas, Collapsible) */}
-        <WaveformDisplay
-          decks={workspaceMode === 'four-deck' ? [deckA, deckB, deckC, deckD] : [deckA, deckB]}
-          automix={automix}
-          isVisible={isWaveformVisible}
-          onToggleVisible={() => updateSettings({ showWaveforms: !getSettings().showWaveforms })}
-        />
+        {!isLibraryMaximized && (
+          <WaveformDisplay
+            decks={workspaceMode === 'four-deck' ? [deckA, deckB, deckC, deckD] : [deckA, deckB]}
+            automix={automix}
+            isVisible={isWaveformVisible}
+            onToggleVisible={() => updateSettings({ showWaveforms: !getSettings().showWaveforms })}
+          />
+        )}
       </header>
 
       {/* 2. REGION 2 & 3: BOUNDED RESIZABLE WORKSPACE SPLIT (Decks + Handle + Library) */}
@@ -1232,74 +1235,20 @@ export default function App() {
           }
         >
         {isLibraryMaximized ? (
-          /* Compact Mini Bar when Library is Maximized */
-          <div className="bg-[#0b0e14] border border-slate-800 rounded-md px-3 py-1.5 flex items-center justify-between text-xs shrink-0 font-mono text-slate-300">
-            <div className="flex items-center gap-4 flex-wrap">
-              <span className="text-[11px] font-bold text-cyan-400 uppercase tracking-wider flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                LIBRARY MAXIMIZED
-              </span>
-              <div className="flex items-center gap-2">
-                <span className="text-purple-400 font-bold text-[11px]">DECK 1 (A):</span>
-                <span className="text-slate-200 truncate max-w-[140px] font-sans">{deckA.track ? deckA.track.title : 'Empty'}</span>
-                <span className="text-[11px] text-cyan-300 font-mono">({deckA.bpm.toFixed(1)} BPM)</span>
-                {deckA.isPlaying && <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />}
-              </div>
-              <span className="text-slate-700 hidden sm:inline">|</span>
-              <div className="flex items-center gap-2">
-                <span className="text-blue-400 font-bold text-[11px]">DECK 2 (B):</span>
-                <span className="text-slate-200 truncate max-w-[140px] font-sans">{deckB.track ? deckB.track.title : 'Empty'}</span>
-                <span className="text-[11px] text-orange-300 font-mono">({deckB.bpm.toFixed(1)} BPM)</span>
-                {deckB.isPlaying && <span className="w-1.5 h-1.5 rounded-full bg-orange-400 animate-ping" />}
-              </div>
-            </div>
-            <button
-              onClick={() => setIsLibraryMaximized(false)}
-              className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-[11px] transition-colors cursor-pointer"
-            >
-              Restore Decks & Mixer
-            </button>
-          </div>
+          <LibraryDeckStrip
+            decks={[deckA, deckB, deckC, deckD]}
+            onPlayPause={handlePlayPause}
+            onSeek={(id, time) => audioEngine.seek(id, time)}
+            onRestore={() => setIsLibraryMaximized(false)}
+          />
         ) : workspaceMode === 'automix' ? (
-          /* AUTOMIX DEDICATED WORKSPACE */
-          <div className="flex flex-col xl:flex-row gap-2 items-stretch shrink-0">
-            <div className="flex-1 flex flex-col gap-2">
-              <AutomixPanel
-                availableTracks={tracks}
-                currentTrack={deckA.isPlaying ? deckA.track : deckB.isPlaying ? deckB.track : deckA.track}
-                onClose={() => handleSelectWorkspaceMode('two-deck')}
-                className="w-full"
-              />
-            </div>
-            {/* Live Dual Deck Monitoring next to Automix Panel */}
-            <div className="w-full xl:w-96 flex flex-col gap-2 shrink-0">
-              <div className="p-2.5 bg-[#10131b] border border-slate-800 rounded-lg flex flex-col gap-2">
-                <div className="flex items-center justify-between text-xs font-bold text-slate-300 border-b border-slate-800 pb-1">
-                  <span>LIVE DECK MONITOR</span>
-                  <span className="text-[10px] text-emerald-400 font-mono">AUTOMIX CONTROLLED</span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="p-2 bg-[#0c0f16] border border-purple-500/30 rounded flex flex-col gap-1">
-                    <span className="text-[10px] font-black text-purple-400">DECK 1 (A)</span>
-                    <span className="text-xs font-bold text-white truncate">{deckA.track?.title || 'No Track'}</span>
-                    <span className="text-[10px] text-slate-400">{deckA.bpm.toFixed(1)} BPM</span>
-                  </div>
-                  <div className="p-2 bg-[#0c0f16] border border-blue-500/30 rounded flex flex-col gap-1">
-                    <span className="text-[10px] font-black text-blue-400">DECK 2 (B)</span>
-                    <span className="text-xs font-bold text-white truncate">{deckB.track?.title || 'No Track'}</span>
-                    <span className="text-[10px] text-slate-400">{deckB.bpm.toFixed(1)} BPM</span>
-                  </div>
-                </div>
-                <button
-                  onClick={handleStopAndReturn}
-                  className="w-full py-1.5 bg-rose-950/80 hover:bg-rose-900 border border-rose-700 text-rose-200 text-xs font-bold rounded flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Square className="w-3.5 h-3.5 fill-current" />
-                  <span>STOP AUTOMIX & RETURN TO MANUAL</span>
-                </button>
-              </div>
-            </div>
-          </div>
+          <AutomixPanel
+            availableTracks={tracks}
+            currentTrack={deckA.isPlaying ? deckA.track : deckB.isPlaying ? deckB.track : deckA.track}
+            nextTrack={deckA.isPlaying ? deckB.track : deckA.track}
+            onClose={() => handleSelectWorkspaceMode('two-deck')}
+            className="shrink-0"
+          />
         ) : workspaceMode === 'four-deck' ? (
           <div className="dk-grid dk-grid--four shrink-0">
             <div className="dk-side">{renderDeck(deckA, false)}{renderDeck(deckC, false)}</div>
@@ -1325,6 +1274,7 @@ export default function App() {
           onStartDrag={handleSplitterPointerDown}
           onKeyDown={handleSplitterKeyDown}
           onRestore={() => setIsLibraryMaximized(false)}
+          onFullLibrary={() => setIsLibraryMaximized(true)}
           trackCount={tracks.length}
           onScrollToDecks={() => updateDeckHeight(maxDeckHeight)}
           onScrollToLibrary={() => updateDeckHeight(minDeckHeight)}
@@ -1365,7 +1315,7 @@ export default function App() {
             onMiniTransitionModeChange={handleMiniTransitionModeChange}
             showAutomixControl={showMiniController}
             onToggleAutomixControl={() => setShowMiniController((prev) => !prev)}
-            isFourDeck={workspaceMode === 'four-deck'}
+            isFourDeck={workspaceMode === 'four-deck' || isLibraryMaximized}
             automixQueue={automixHook.queue}
             onEnqueueAutomix={(track) => automixHook.enqueue(track)}
             onEnqueueNextAutomix={(track) => automixHook.enqueueNext(track)}
@@ -1389,7 +1339,7 @@ export default function App() {
         onResetLayout={() => {
           localStorage.removeItem('lazzydj.heightBeforeFour');
           heightBeforeFour.current = null;
-          updateDeckHeight(Math.round((splitContainerRef.current?.clientHeight ?? 700) * 0.55));
+          updateDeckHeight(Math.round((splitContainerRef.current?.clientHeight ?? 700) * 0.44));
         }}
       />
 
