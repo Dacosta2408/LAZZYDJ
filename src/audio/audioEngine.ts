@@ -10,6 +10,8 @@ import {
 } from './TimeStretchNode';
 import { KeyLockNode } from './KeyLockNode';
 import { FxRack } from './fxRack';
+import { getSettings } from '../utils/settings';
+import { loudnessGain } from '../utils/loudness';
 import {
   EffectChain,
   EffectsManager,
@@ -47,6 +49,9 @@ interface DeckAudioNodes {
 
   // Stems
   stems: StemNodes;
+
+  // Auto volume, ahead of the EQ
+  trim: GainNode;
 
   // 3-Band EQ
   eqHigh: BiquadFilterNode;
@@ -96,6 +101,8 @@ class AudioEngine {
   private previewSource: AudioBufferSourceNode | null = null;
   private previewGain: GainNode | null = null;
   private previewTrackId: string | null = null;
+  private previewCtx: AudioContext | null = null;
+  private previewSinkId = '';
 
   private isInitialized = false;
 
@@ -270,7 +277,9 @@ class AudioEngine {
     const timeStretchNode = new KeyLockNode(ctx);
 
     // Songs play clean. The stem filters stay unconnected until real stem separation exists.
-    timeStretchNode.connect(eqLow);
+    const trim = ctx.createGain();
+    timeStretchNode.connect(trim);
+    trim.connect(eqLow);
 
     // Chain: Stems -> EQ Low -> EQ Mid -> EQ High -> LPF -> HPF -> DeckGain -> FaderGain -> Analyser -> MasterGain
     drumsGain.connect(eqLow);
@@ -315,6 +324,7 @@ class AudioEngine {
         vocalFilter,
         vocalGain,
       },
+      trim,
       eqHigh,
       eqMid,
       eqLow,
@@ -495,6 +505,7 @@ class AudioEngine {
     // Audio Graph: source -> timeStretch -> stem filters -> 3-Band EQ -> sweep filters -> deckGain -> faderGain -> analyser -> masterGain
     source.connect(deck.timeStretchNode);
 
+    deck.trim.gain.setValueAtTime(getSettings().autoGain ? loudnessGain(deck.track.audioBuffer) : 1, ctx.currentTime);
     source.start(0, boundedPos);
     deck.source = source;
     deck.startTime = ctx.currentTime - (boundedPos / effectiveRate);
@@ -723,6 +734,55 @@ class AudioEngine {
     return this.crossfaderPosition;
   }
 
+  /** Applies the auto volume setting to songs already on the decks */
+  public applyAutoGain() {
+    if (!this.ctx) return;
+    for (const id of ['A', 'B', 'C', 'D'] as const) {
+      const deck = this.getDeck(id);
+      const buffer = deck.track?.audioBuffer;
+      deck.trim.gain.setTargetAtTime(buffer && getSettings().autoGain ? loudnessGain(buffer) : 1, this.ctx.currentTime, 0.05);
+    }
+  }
+
+  // Recording the mix: everything that reaches the speakers, without song previews on their own output
+  private recorder: MediaRecorder | null = null;
+  private recordTap: MediaStreamAudioDestinationNode | null = null;
+  private recorded: Blob[] = [];
+  public recordingStartedAt = 0;
+
+  public isRecording() {
+    return this.recorder?.state === 'recording';
+  }
+
+  public startRecording() {
+    if (this.isRecording()) return;
+    const ctx = this.getContext();
+    this.recordTap = ctx.createMediaStreamDestination();
+    this.limiter!.connect(this.recordTap);
+    const mimeType = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus'].find((type) => MediaRecorder.isTypeSupported(type));
+    this.recorder = new MediaRecorder(this.recordTap.stream, { mimeType, audioBitsPerSecond: 256000 });
+    this.recorded = [];
+    this.recorder.ondataavailable = (e) => { if (e.data.size) this.recorded.push(e.data); };
+    this.recorder.start(1000);
+    this.recordingStartedAt = Date.now();
+  }
+
+  public stopRecording(): Promise<{ blob: Blob; extension: string } | null> {
+    const recorder = this.recorder;
+    if (!recorder || recorder.state === 'inactive') return Promise.resolve(null);
+    return new Promise((resolve) => {
+      recorder.onstop = () => {
+        this.limiter!.disconnect(this.recordTap!);
+        this.recorder = null;
+        this.recordTap = null;
+        const blob = new Blob(this.recorded, { type: recorder.mimeType });
+        this.recorded = [];
+        resolve({ blob, extension: recorder.mimeType.includes('mp4') ? 'm4a' : 'webm' });
+      };
+      recorder.stop();
+    });
+  }
+
   // Master Volume
   public setMasterVolume(vol: number) {
     if (!this.masterGain || !this.ctx) return;
@@ -843,11 +903,28 @@ class AudioEngine {
     if (!track.audioBuffer || !this.ctx) return;
 
     try {
-      this.previewGain = this.ctx.createGain();
-      this.previewGain.gain.value = 0.75;
-      this.previewGain.connect(this.masterGain || this.ctx.destination);
+      // With its own output chosen, the preview stays out of the speakers and the recording
+      let ctx: AudioContext = this.ctx;
+      let target: AudioNode = this.masterGain || this.ctx.destination;
+      const sink = getSettings().previewOutputId;
+      if (sink) {
+        this.previewCtx ??= new AudioContext();
+        if (this.previewSinkId !== sink) {
+          this.previewSinkId = sink;
+          (this.previewCtx as AudioContext & { setSinkId?: (id: string) => Promise<void> })
+            .setSinkId?.(sink)
+            .catch((err) => console.warn('Could not use the preview output:', err));
+        }
+        void this.previewCtx.resume();
+        ctx = this.previewCtx;
+        target = ctx.destination;
+      }
 
-      this.previewSource = this.ctx.createBufferSource();
+      this.previewGain = ctx.createGain();
+      this.previewGain.gain.value = getSettings().autoGain ? 0.75 * loudnessGain(track.audioBuffer) : 0.75;
+      this.previewGain.connect(target);
+
+      this.previewSource = ctx.createBufferSource();
       this.previewSource.buffer = track.audioBuffer;
       this.previewSource.connect(this.previewGain);
       this.previewSource.onended = () => {

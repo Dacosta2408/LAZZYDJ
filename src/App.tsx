@@ -564,6 +564,8 @@ export default function App() {
     });
   }, [settings.keyLock, setDeckState]);
 
+  useEffect(() => automixHook.engine.setLibrary(tracks), [automixHook.engine, tracks]);
+
   useEffect(() => {
     automixHook.updateConfig(getSettings().automix);
   }, [automixHook.updateConfig]);

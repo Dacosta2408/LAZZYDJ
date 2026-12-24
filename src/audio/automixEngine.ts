@@ -16,6 +16,7 @@
 import { beatPhase, gridFor } from './beatGrid';
 import { Track } from '../types';
 import { audioEngine } from './audioEngine';
+import { getSettings } from '../utils/settings';
 import { canLoadAudio } from './audioCache';
 import {
   scoreGenreCompatibility,
@@ -198,6 +199,12 @@ export class AutomixEngine {
   private config: AutomixConfig;
   private state: AutomixState = 'IDLE';
   private playlistQueue: Track[] = [];
+  private library: Track[] = [];
+
+  /** Every song in the app, used when Auto Mix is set to carry on from the library */
+  public setLibrary(tracks: Track[]) {
+    this.library = tracks;
+  }
   private activeDeckId: DeckId = 'A';
   private standbyDeckId: DeckId = 'B';
   
@@ -597,8 +604,11 @@ export class AutomixEngine {
   /** Takes the next playable track, in the order shown in the queue */
   private takeNext(): Track | null {
     if (this.playlistQueue.length === 0) {
+      const atEnd = getSettings().queueEnd;
+      if (atEnd === 'stop') return null;
       const onDeck = [audioEngine.deckA?.track?.id, audioEngine.deckB?.track?.id];
-      this.playlistQueue = this.pool.filter((t) => !onDeck.includes(t.id));
+      const from = atEnd === 'library' && this.library.length ? this.library : this.pool;
+      this.playlistQueue = from.filter((t) => !onDeck.includes(t.id));
       this.shuffleQueue();
     }
     let next = this.playlistQueue.shift();
@@ -874,6 +884,7 @@ export class AutomixEngine {
       if (deck.ended) {
         this.fillStandby();
         if (this.standbyReady) this.beginMix(0.1);
+        else this.stop(); // the list is finished
       }
       return;
     }

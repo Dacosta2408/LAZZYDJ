@@ -36,6 +36,13 @@ function Choice<T extends string | number | boolean>({ label, value, options, on
 
 const ON_OFF: Array<[boolean, string]> = [[true, 'On'], [false, 'Off']];
 
+const SHORTCUTS = [
+  ['Space', 'Pause or resume Auto Mix'],
+  ['Right arrow', 'Skip to the next song'],
+  ['1 2 3 4', 'Smooth, Cut, Mashup, Echo'],
+  ['M', 'Show or hide the Auto Mix bar'],
+];
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, automixConfig, onAutomixChange, onResetLayout }) => {
   const settings = useSettings();
   const waveStyle = useWaveStyle();
@@ -88,10 +95,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, a
                 ))}
               </select>
             </label>
+            <label className="st-row">
+              <span>Song previews play on</span>
+              <select id="st-preview-output" value={settings.previewOutputId} disabled={!canPickOutput} onChange={(e) => updateSettings({ previewOutputId: e.target.value })}>
+                <option value="">With the mix</option>
+                {outputs.map((device, i) => (
+                  <option key={device.deviceId} value={device.deviceId}>{device.label || `Sound output ${i + 1}`}</option>
+                ))}
+              </select>
+            </label>
             <Choice label="Crossfader feel" value={settings.crossfaderCurve} options={[['logarithmic', 'Smooth'], ['linear', 'Even'], ['exponential', 'Sharp']]} onChange={chooseCurve} />
             <Choice label="Fade button length (beats)" value={settings.fadeBeats} options={[[4, '4'], [8, '8'], [16, '16'], [32, '32']]} onChange={(fadeBeats) => updateSettings({ fadeBeats })} />
 
             <h3>Decks</h3>
+            <Choice label="Auto volume (songs equally loud)" value={settings.autoGain} options={ON_OFF} onChange={(autoGain) => { updateSettings({ autoGain }); audioEngine.applyAutoGain(); }} />
             <Choice label="Tempo slider range (%)" value={settings.tempoRange} options={[[8, '8'], [16, '16'], [50, '50']]} onChange={(tempoRange) => updateSettings({ tempoRange })} />
             <Choice label="Key lock on all decks" value={settings.keyLock} options={ON_OFF} onChange={(keyLock) => updateSettings({ keyLock })} />
           </section>
@@ -103,11 +120,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, a
             <Choice label="Match tempo" value={automixConfig.syncTempo} options={ON_OFF} onChange={(syncTempo) => onAutomixChange({ syncTempo })} />
             <Choice label="Prefer matching keys" value={automixConfig.harmonicMixing} options={ON_OFF} onChange={(harmonicMixing) => onAutomixChange({ harmonicMixing })} />
             <Choice label="Swap bass halfway" value={automixConfig.autoEqBassSwap} options={ON_OFF} onChange={(autoEqBassSwap) => onAutomixChange({ autoEqBassSwap })} />
+            <Choice label="After the last song" value={settings.queueEnd} options={[['repeat', 'Replay'], ['library', 'Library'], ['stop', 'Stop']]} onChange={(queueEnd) => updateSettings({ queueEnd })} />
+          </section>
 
+          <section>
             <h3>Screen and window</h3>
             <Choice label="Waveform style" value={waveStyle} options={WAVE_STYLES} onChange={setWaveStyle} />
             <Choice label="Top waveforms" value={settings.showWaveforms} options={[[true, 'Show'], [false, 'Hide']]} onChange={(showWaveforms) => updateSettings({ showWaveforms })} />
             <Choice label="Ask before closing while playing" value={settings.askBeforeClose} options={ON_OFF} onChange={(askBeforeClose) => updateSettings({ askBeforeClose })} />
+
+            <h3>Keyboard shortcuts</h3>
+            {SHORTCUTS.map(([key, action]) => (
+              <div className="st-row st-key" key={key}><kbd>{key}</kbd><span>{action}</span></div>
+            ))}
           </section>
         </div>
 
@@ -121,6 +146,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, a
               const { automix: _automix, ...rest } = DEFAULT_SETTINGS;
               updateSettings({ ...rest, automix: {} });
               chooseCurve(rest.crossfaderCurve);
+              audioEngine.applyAutoGain();
               onAutomixChange({ transitionMode: 'SMOOTH', phraseLengthBars: 16, syncTempo: true, harmonicMixing: true, autoEqBassSwap: true });
               setWaveStyle('glow');
             }}

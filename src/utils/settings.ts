@@ -10,6 +10,9 @@ export interface Settings {
   fadeBeats: number;
   showWaveforms: boolean;
   askBeforeClose: boolean;
+  autoGain: boolean; // play every song about as loud
+  queueEnd: 'repeat' | 'library' | 'stop'; // what Auto Mix does after the last song in its list
+  previewOutputId: string; // sound output for song previews; '' plays them with the mix
   automix: Partial<Pick<AutomixConfig, 'transitionMode' | 'phraseLengthBars' | 'syncTempo' | 'harmonicMixing' | 'autoEqBassSwap'>>;
 }
 
@@ -21,6 +24,9 @@ export const DEFAULT_SETTINGS: Settings = {
   fadeBeats: 8,
   showWaveforms: true,
   askBeforeClose: true,
+  autoGain: true,
+  queueEnd: 'repeat',
+  previewOutputId: '',
   automix: {},
 };
 

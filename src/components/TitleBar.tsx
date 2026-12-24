@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { WorkspaceMode } from '../types';
 import { MasterStereoMeter } from './MasterStereoMeter';
+import { RecordButton } from './RecordButton';
 import { audioEngine } from '../audio/audioEngine';
 import { getSettings } from '../utils/settings';
 
@@ -88,7 +89,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 
   const closeApp = () => {
     const playing = (['A', 'B', 'C', 'D'] as const).some((id) => audioEngine.getDeck(id)?.isPlaying);
-    if (playing && getSettings().askBeforeClose && !window.confirm('Music is still playing. Close LazyDJ?')) return;
+    if (audioEngine.isRecording()) {
+      if (!window.confirm('A recording is running and will be lost. Close LazyDJ?')) return;
+    } else if (playing && getSettings().askBeforeClose && !window.confirm('Music is still playing. Close LazyDJ?')) return;
     desktop?.close();
   };
 
@@ -211,6 +214,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       {/* 3. RIGHT: Stereo Master Meter + Master Volume + Settings + Window Control  */}
       {/* ========================================================================= */}
       <div className="flex items-center gap-2.5">
+        <RecordButton />
+
         {/* Hardware MIDI Controller Status & Mapping Button */}
         <button
           id="btn-header-midi"
