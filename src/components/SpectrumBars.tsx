@@ -3,7 +3,7 @@ import React, { useRef } from 'react';
 import { audioEngine } from '../audio/audioEngine';
 import { useAnimatedCanvas } from './waveform';
 
-const BANDS = 40;
+const BANDS = 72;
 const ROW = 6; // one lit block plus the gap under it
 // Pink at the edges, through blue and cyan, to green in the middle
 const hue = (i: number) => 310 - (1 - Math.abs((i / (BANDS - 1)) * 2 - 1)) * 170;

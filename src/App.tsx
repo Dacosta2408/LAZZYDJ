@@ -26,6 +26,7 @@ import { matchesSmart } from './utils/smartCrate';
 import { Backup, makeBackup, readBackup } from './utils/backup';
 import { Settings, getSettings, updateSettings, useSettings } from './utils/settings';
 import { AutomixPanel } from './components/AutomixPanel';
+import { useAutoEffects } from './hooks/useAutoEffects';
 import { LibraryDeckStrip } from './components/LibraryDeckStrip';
 import { useWorkspaceSplitter, WorkspaceResizeHandle } from './components/WorkspaceSplitter';
 
@@ -173,6 +174,7 @@ export default function App() {
 
   // Automix Engine integration hook
   const automixHook = useAutomix();
+  const autoFx = useAutoEffects(automixHook.engine, useSettings().autoEffects);
 
   // 4 Decks State (Deck A, B, C, D)
   const [deckA, setDeckA] = useState<DeckState>(() => createInitialDeckState('A', 'Am', '8A'));
@@ -969,6 +971,7 @@ export default function App() {
   // Ensures Automix is strictly and idempotently stopped when leaving Automix mode
   const handleSelectWorkspaceMode = useCallback(
     (mode: WorkspaceMode) => {
+      setIsLibraryMaximized(false);
       if (mode === 'two-deck') {
         setWorkspaceMode('two-deck');
         setAutomixNotice(null);
@@ -1221,6 +1224,22 @@ export default function App() {
 
       {/* 2. REGION 2 & 3: BOUNDED RESIZABLE WORKSPACE SPLIT (Decks + Handle + Library) */}
       <div ref={splitContainerRef} className="app-workspace-split w-full flex flex-col">
+        {workspaceMode === 'automix' && !isLibraryMaximized ? (
+          <div className="am-page">
+            <AutomixPanel
+              availableTracks={tracks}
+              currentTrack={deckA.isPlaying ? deckA.track : deckB.isPlaying ? deckB.track : deckA.track}
+              nextTrack={deckA.isPlaying ? deckB.track : deckA.track}
+              onClose={() => handleSelectWorkspaceMode('two-deck')}
+              onFullLibrary={() => setIsLibraryMaximized(true)}
+              paused={miniAutomixState.isPaused}
+              onPause={handleMiniPause}
+              onResume={handleMiniResume}
+              autoFx={autoFx}
+            />
+          </div>
+        ) : (
+        <>
         {/* DECK & MIXER PANE */}
         <FitPane
           id="deck-mixer-pane"
@@ -1234,20 +1253,20 @@ export default function App() {
               : ({ '--deck-height': `${deckHeight ?? 360}px` } as React.CSSProperties)
           }
         >
-        {isLibraryMaximized ? (
+        {isLibraryMaximized && workspaceMode === 'automix' ? (
+          <div className="am-libbar">
+            <span>AUTOMIX {automixHook.state}</span>
+            <span>Now playing<b>{(deckA.isPlaying ? deckA.track : deckB.isPlaying ? deckB.track : null)?.title ?? 'nothing yet'}</b></span>
+            <span>In queue<b>{automixHook.queue.length}</b></span>
+            {autoFx && <span>Effect<b>{autoFx.toUpperCase()}</b></span>}
+            <button id="btn-back-to-automix" className="dk-btn dk-on" onClick={() => setIsLibraryMaximized(false)}>BACK TO AUTOMIX</button>
+          </div>
+        ) : isLibraryMaximized ? (
           <LibraryDeckStrip
             decks={[deckA, deckB, deckC, deckD]}
             onPlayPause={handlePlayPause}
             onSeek={(id, time) => audioEngine.seek(id, time)}
             onRestore={() => setIsLibraryMaximized(false)}
-          />
-        ) : workspaceMode === 'automix' ? (
-          <AutomixPanel
-            availableTracks={tracks}
-            currentTrack={deckA.isPlaying ? deckA.track : deckB.isPlaying ? deckB.track : deckA.track}
-            nextTrack={deckA.isPlaying ? deckB.track : deckA.track}
-            onClose={() => handleSelectWorkspaceMode('two-deck')}
-            className="shrink-0"
           />
         ) : workspaceMode === 'four-deck' ? (
           <div className="dk-grid dk-grid--four shrink-0">
@@ -1265,6 +1284,7 @@ export default function App() {
         </FitPane>
 
         {/* RESIZABLE VERTICAL WORKSPACE SPLITTER */}
+        {workspaceMode !== 'automix' && (
         <WorkspaceResizeHandle
           deckHeight={deckHeight}
           minDeckHeight={minDeckHeight}
@@ -1279,9 +1299,12 @@ export default function App() {
           onScrollToDecks={() => updateDeckHeight(maxDeckHeight)}
           onScrollToLibrary={() => updateDeckHeight(minDeckHeight)}
         />
+        )}
+        </>
+        )}
 
         {/* 3. REGION 3: LIBRARY PANE */}
-        <div id="library-pane" className="library-pane w-full min-w-0 p-2 pt-1 flex flex-col">
+        <div id="library-pane" className="library-pane w-full min-w-0 p-2 pt-1 flex flex-col" style={workspaceMode === 'automix' && !isLibraryMaximized ? { display: 'none' } : undefined}>
           <LibraryManager
             tracks={tracks}
             playlists={shownPlaylists}
@@ -1315,7 +1338,8 @@ export default function App() {
             onMiniTransitionModeChange={handleMiniTransitionModeChange}
             showAutomixControl={showMiniController}
             onToggleAutomixControl={() => setShowMiniController((prev) => !prev)}
-            isFourDeck={workspaceMode === 'four-deck' || isLibraryMaximized}
+            isFourDeck={workspaceMode === 'four-deck' || (isLibraryMaximized && workspaceMode !== 'automix')}
+            openQueue={workspaceMode === 'automix' && isLibraryMaximized}
             automixQueue={automixHook.queue}
             onEnqueueAutomix={(track) => automixHook.enqueue(track)}
             onEnqueueNextAutomix={(track) => automixHook.enqueueNext(track)}

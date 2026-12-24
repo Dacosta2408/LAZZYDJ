@@ -10,6 +10,7 @@ export interface Settings {
   fadeBeats: number;
   showWaveforms: boolean;
   askBeforeClose: boolean;
+  autoEffects: boolean; // random effect during Auto Mix transitions
   autoGain: boolean; // play every song about as loud
   queueEnd: 'repeat' | 'library' | 'stop'; // what Auto Mix does after the last song in its list
   previewOutputId: string; // sound output for song previews; '' plays them with the mix
@@ -24,6 +25,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fadeBeats: 8,
   showWaveforms: true,
   askBeforeClose: true,
+  autoEffects: false,
   autoGain: true,
   queueEnd: 'repeat',
   previewOutputId: '',

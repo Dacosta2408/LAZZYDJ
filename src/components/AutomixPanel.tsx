@@ -6,10 +6,11 @@
  */
 
 import React, { useState } from 'react';
-import { Play, Square, FastForward, XCircle, Shuffle, Trash2, Settings2, CheckCircle2, Sparkles, ChevronUp, ChevronDown, X } from 'lucide-react';
+import { Play, Square, FastForward, XCircle, Shuffle, Trash2, Settings2, Pause, Library, Wand2, Sparkles, ChevronUp, ChevronDown, X } from 'lucide-react';
 import { SpectrumBars } from './SpectrumBars';
 import { useAutomix } from '../hooks/useAutomix';
-import { runAutomixUnitTests } from '../audio/automixTests';
+import { updateSettings, useSettings } from '../utils/settings';
+import { FX_LIST, FxName } from '../audio/fxRack';
 import { scoreGenreCompatibility } from '../utils/genreAnalysis';
 import { evaluateHarmonicMix } from '../audio/analyzer';
 import { Track } from '../types';
@@ -20,6 +21,11 @@ interface AutomixPanelProps {
   nextTrack?: Track | null;
   onReorder?: (queue: Track[]) => void;
   onClose?: () => void;
+  onFullLibrary: () => void;
+  paused: boolean;
+  onPause: () => void;
+  onResume: () => void;
+  autoFx: FxName | null;
   className?: string;
 }
 
@@ -30,6 +36,11 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
   onReorder,
   onClose,
   className = '',
+  onFullLibrary,
+  paused,
+  onPause,
+  onResume,
+  autoFx,
 }) => {
   const {
     state,
@@ -53,17 +64,7 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
   } = useAutomix();
 
   const [showConfig, setShowConfig] = useState(false);
-  const [testResults, setTestResults] = useState<{
-    total: number;
-    passed: number;
-    results: Array<{ name: string; passed: boolean; message?: string }>;
-  } | null>(null);
-
-  const handleRunTests = () => {
-    setTestResults(runAutomixUnitTests());
-  };
-
-  const [showTests, setShowTests] = useState(false);
+  const { autoEffects } = useSettings();
   const running = state !== 'IDLE';
   const mixing = state === 'MIXING' && activeTransition;
 
@@ -81,9 +82,10 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
         <h2>AUTOMIX</h2>
         <span className={`am-state ${mixing ? 'am-state--mix' : running ? 'am-state--on' : ''}`}>{state}</span>
         <div className="am-now">
-          Now playing<b>{running && currentTrack ? currentTrack.title : 'nothing yet'}</b>
-          Up next<b>{(running ? nextTrack?.title : null) ?? queue[0]?.title ?? 'nothing queued'}</b>
+          Now playing<b>{mixing ? activeTransition.outgoingTrack.title : running && currentTrack ? currentTrack.title : 'nothing yet'}</b>
+          Up next<b>{mixing ? activeTransition.incomingTrack.title : (running ? nextTrack?.title : null) ?? queue[0]?.title ?? 'nothing queued'}</b>
         </div>
+        <button id="btn-automix-library" onClick={onFullLibrary} className="dk-btn am-lib" title="Add or remove songs while the mix keeps playing"><Library />FULL LIBRARY</button>
         {onClose && (
           <button onClick={onClose} className="dk-btn am-close" title="Back to the decks"><X /></button>
         )}
@@ -96,9 +98,9 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
         </div>
       )}
 
-      <div className="am-body">
         <div className="am-stage">
           <SpectrumBars />
+          {autoFx && <div className="am-fx">EFFECT: {FX_LIST.find((f) => f.name === autoFx)?.label}</div>}
           {mixing && (
             <div className="am-mixing">
               MIXING INTO {activeTransition.incomingTrack.title}: {Math.max(0, Math.round((1 - transitionProgress) * activeTransition.duration))}s left
@@ -106,6 +108,54 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
             </div>
           )}
         </div>
+
+      <div className="am-controls">
+      {showConfig && (
+        <div className="am-pop">
+          <label>Fade shape
+            <select value={config.crossfadeCurve} onChange={(e) => updateConfig({ crossfadeCurve: e.target.value as any })}>
+              <option value="logarithmic">Even loudness (recommended)</option>
+              <option value="linear">Straight</option>
+              <option value="exponential">Sharp</option>
+            </select>
+          </label>
+          <label><input type="checkbox" checked={config.syncTempo} onChange={(e) => updateConfig({ syncTempo: e.target.checked })} />Match tempo</label>
+          <label><input type="checkbox" checked={config.preservePitch} onChange={(e) => updateConfig({ preservePitch: e.target.checked })} />Key lock</label>
+          <label><input type="checkbox" checked={config.autoEqBassSwap} onChange={(e) => updateConfig({ autoEqBassSwap: e.target.checked })} />Swap bass halfway</label>
+          <label><input type="checkbox" checked={config.harmonicMixing} onChange={(e) => updateConfig({ harmonicMixing: e.target.checked })} />Prefer matching keys</label>
+          <button id="btn-auto-effects" className={`dk-btn ${autoEffects ? 'dk-on' : ''}`} style={{ height: 30, padding: '0 12px' }} onClick={() => updateSettings({ autoEffects: !autoEffects })} aria-pressed={autoEffects} title="Adds a random effect during each Smooth, Mashup or Echo mix"><Wand2 />AUTO EFFECTS: {autoEffects ? 'ON' : 'OFF'}</button>
+        </div>
+      )}
+
+      <div className="am-bar">
+        {running ? (
+          <button onClick={stopAutomix} className="dk-btn am-main am-halt"><Square />STOP AUTOMIX</button>
+        ) : (
+          <button onClick={startAutomix} disabled={queue.length === 0} className="dk-btn am-main am-start"><Play />START AUTOMIX</button>
+        )}
+        <button onClick={paused ? onResume : onPause} disabled={!running} className="dk-btn">{paused && running ? <><Play />RESUME</> : <><Pause />PAUSE</>}</button>
+        {mixing ? (
+          <button onClick={abortTransition} className="dk-btn am-main"><XCircle />CANCEL MIX</button>
+        ) : (
+          <button onClick={triggerTransition} disabled={!running} className="dk-btn am-main"><FastForward />MIX NOW</button>
+        )}
+        <div className="am-group" role="group" aria-label="Mix style">
+          {(['SMOOTH', 'CUT', 'MASHUP', 'ECHO'] as const).map((m) => (
+            <button key={m} onClick={() => updateConfig({ transitionMode: m })} className={`dk-btn ${config.transitionMode === m ? 'dk-on' : ''}`}>{m}</button>
+          ))}
+        </div>
+        <div className="am-group" role="group" aria-label="Mix length">
+          {[16, 32, 64].map((bars) => (
+            <button key={bars} onClick={() => updateConfig({ phraseLengthBars: bars })} className={`dk-btn ${config.phraseLengthBars === bars ? 'dk-on' : ''}`}>{bars} BARS</button>
+          ))}
+        </div>
+        <button onClick={() => enqueue(availableTracks)} disabled={availableTracks.length === 0} className="dk-btn" title="Put every song in the queue">ADD ALL</button>
+        <button onClick={() => { engine.sortQueueByFlow(); onReorder?.(engine.getQueue()); }} disabled={queue.length <= 1} className="dk-btn" title="Order the queue by key and energy"><Sparkles />FLOW</button>
+        <button onClick={shuffleQueue} disabled={queue.length === 0} className="dk-btn" title="Shuffle the queue"><Shuffle />SHUFFLE</button>
+        <button onClick={clearQueue} disabled={queue.length === 0} className="dk-btn" title="Empty the queue"><Trash2 />CLEAR</button>
+        <button onClick={() => { setShowConfig(!showConfig); }} className={`dk-btn ${showConfig ? 'dk-on' : ''}`} title="Mix settings"><Settings2 />CONFIG</button>
+      </div>
+      </div>
 
         <div className="am-side">
           <h3>QUEUE ({queue.length})</h3>
@@ -132,59 +182,7 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
             })}
           </div>
         </div>
-      </div>
 
-      {showConfig && (
-        <div className="am-pop">
-          <label>Fade shape
-            <select value={config.crossfadeCurve} onChange={(e) => updateConfig({ crossfadeCurve: e.target.value as any })}>
-              <option value="logarithmic">Even loudness (recommended)</option>
-              <option value="linear">Straight</option>
-              <option value="exponential">Sharp</option>
-            </select>
-          </label>
-          <label><input type="checkbox" checked={config.syncTempo} onChange={(e) => updateConfig({ syncTempo: e.target.checked })} />Match tempo</label>
-          <label><input type="checkbox" checked={config.preservePitch} onChange={(e) => updateConfig({ preservePitch: e.target.checked })} />Key lock</label>
-          <label><input type="checkbox" checked={config.autoEqBassSwap} onChange={(e) => updateConfig({ autoEqBassSwap: e.target.checked })} />Swap bass halfway</label>
-          <label><input type="checkbox" checked={config.harmonicMixing} onChange={(e) => updateConfig({ harmonicMixing: e.target.checked })} />Prefer matching keys</label>
-        </div>
-      )}
-
-      {showTests && testResults && (
-        <div className="am-pop">
-          <p><b>Self-check: {testResults.passed} of {testResults.total} passed.</b> It only checks the timing maths. It does not touch your music.</p>
-          {testResults.results.filter((r) => !r.passed).map((r) => <p key={r.name}>Failed: {r.name}</p>)}
-        </div>
-      )}
-
-      <div className="am-bar">
-        {running ? (
-          <button onClick={stopAutomix} className="dk-btn am-main am-halt"><Square />STOP AUTOMIX</button>
-        ) : (
-          <button onClick={startAutomix} disabled={queue.length === 0} className="dk-btn am-main am-start"><Play />START AUTOMIX</button>
-        )}
-        {mixing ? (
-          <button onClick={abortTransition} className="dk-btn am-main"><XCircle />CANCEL MIX</button>
-        ) : (
-          <button onClick={triggerTransition} disabled={!running} className="dk-btn am-main"><FastForward />MIX NOW</button>
-        )}
-        <div className="am-group" role="group" aria-label="Mix style">
-          {(['SMOOTH', 'CUT', 'MASHUP', 'ECHO'] as const).map((m) => (
-            <button key={m} onClick={() => updateConfig({ transitionMode: m })} className={`dk-btn ${config.transitionMode === m ? 'dk-on' : ''}`}>{m}</button>
-          ))}
-        </div>
-        <div className="am-group" role="group" aria-label="Mix length">
-          {[16, 32, 64].map((bars) => (
-            <button key={bars} onClick={() => updateConfig({ phraseLengthBars: bars })} className={`dk-btn ${config.phraseLengthBars === bars ? 'dk-on' : ''}`}>{bars} BARS</button>
-          ))}
-        </div>
-        <button onClick={() => enqueue(availableTracks)} disabled={availableTracks.length === 0} className="dk-btn" title="Put every song in the queue">ADD ALL</button>
-        <button onClick={() => { engine.sortQueueByFlow(); onReorder?.(engine.getQueue()); }} disabled={queue.length <= 1} className="dk-btn" title="Order the queue by key and energy"><Sparkles />FLOW</button>
-        <button onClick={shuffleQueue} disabled={queue.length === 0} className="dk-btn" title="Shuffle the queue"><Shuffle />SHUFFLE</button>
-        <button onClick={clearQueue} disabled={queue.length === 0} className="dk-btn" title="Empty the queue"><Trash2 />CLEAR</button>
-        <button onClick={() => { setShowConfig(!showConfig); setShowTests(false); }} className={`dk-btn ${showConfig ? 'dk-on' : ''}`} title="Mix settings"><Settings2 />CONFIG</button>
-        <button onClick={() => { if (!showTests) handleRunTests(); setShowTests(!showTests); setShowConfig(false); }} className={`dk-btn ${showTests ? 'dk-on' : ''}`} title="Self-check of the Automix timing"><CheckCircle2 />TESTS</button>
-      </div>
     </div>
   );
 };

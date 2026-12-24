@@ -90,6 +90,7 @@ export interface LibraryManagerProps {
   activePlayingTrack?: Track | null;
   // Maximize / Compact view
   isLibraryMaximized?: boolean;
+  openQueue?: boolean;
   onToggleLibraryMaximize?: () => void;
   className?: string;
 }
@@ -161,6 +162,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   onStartAutomix,
   activePlayingTrack,
   isLibraryMaximized = false,
+  openQueue = false,
   onToggleLibraryMaximize,
   className: customClassName,
 }) => {
@@ -513,6 +515,12 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   const handleClearPrepare = () => {
     setPrepareIds([]);
   };
+
+  useEffect(() => {
+    if (!openQueue) return;
+    setActiveUtilityPanel('queue');
+    return () => setActiveUtilityPanel('none');
+  }, [openQueue]);
 
   // Handle Enqueue to Automix with instant feedback
   const handleEnqueueTrack = (track: Track, e?: React.MouseEvent) => {

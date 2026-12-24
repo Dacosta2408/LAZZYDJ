@@ -189,14 +189,33 @@ export const Deck: React.FC<DeckProps> = (props) => {
             id={`jogwheel-deck-${key}`}
             className="dk-platter"
             title="Drag around the platter to move through the song"
-            style={{ '--progress': `${progress * 360}deg` } as React.CSSProperties}
             onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drag.current = angleOf(e); }}
             onPointerMove={handlePlatterMove}
             onPointerUp={() => { drag.current = null; }}
             onPointerCancel={() => { drag.current = null; }}
           >
+            <svg className="dk-rings" viewBox="0 0 200 200" aria-hidden="true">
+              <circle className="dk-bezel" cx="100" cy="100" r="98" />
+              <circle className="dk-glow" cx="100" cy="100" r="92" />
+              <circle className="dk-fine" cx="100" cy="100" r="84" pathLength="360" />
+              {Array.from({ length: 12 }, (_, i) => (
+                <line key={i} className="dk-major" x1="100" y1="12" x2="100" y2="21" transform={`rotate(${i * 30} 100 100)`} />
+              ))}
+              <circle className="dk-groove" cx="100" cy="100" r="76" />
+              {Array.from({ length: 24 }, (_, i) =>
+                i % 2 ? (
+                  <circle key={i} className="dk-dot" cx="100" cy="28.5" r="1.3" transform={`rotate(${i * 15} 100 100)`} />
+                ) : (
+                  <line key={i} className="dk-minor" x1="100" y1="26" x2="100" y2="32" transform={`rotate(${i * 15} 100 100)`} />
+                ),
+              )}
+              <circle className="dk-track" cx="100" cy="100" r="64" />
+              <circle className="dk-done" cx="100" cy="100" r="64" pathLength="100" strokeDasharray={`${progress * 100} 100`} transform="rotate(-90 100 100)" />
+            </svg>
+            <div className="dk-vinyl" />
+            <div className="dk-beat" key={Math.round(deck.bpm)} style={{ animationDuration: `${60 / (deck.bpm || 120)}s` }} />
+            <div className="dk-needle" style={{ transform: `rotate(${turn}deg)` }} />
             <div className="dk-dial">
-              <div className="dk-needle" style={{ transform: `rotate(${turn}deg)` }} />
               <div className="dk-dial-bpm">{track ? deck.bpm.toFixed(1) : '--'}</div>
               <div className="dk-dial-pitch">{deck.tempoPitch >= 0 ? '+' : ''}{deck.tempoPitch.toFixed(1)}%</div>
               <div className="dk-dial-time">{formatDeckTime(time)}</div>
