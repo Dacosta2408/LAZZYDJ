@@ -3,9 +3,11 @@ import { useEffect, useState } from 'react';
 import { audioEngine } from '../audio/audioEngine';
 import { AutomixEngine } from '../audio/automixEngine';
 import { FxName } from '../audio/fxRack';
+import { getSettings } from '../utils/settings';
 
 // Looper, noise, distort and crush are left out: they can spoil a mix
-const CHOICES: FxName[] = ['echo', 'reverb', 'flanger', 'phaser', 'filter', 'delay', 'pingpong', 'gate', 'tremolo', 'build'];
+const CHOICES: FxName[] = ['echo', 'reverb', 'flanger', 'phaser', 'filter', 'delay', 'pingpong', 'gate', 'tremolo', 'build',
+  'autofilter', 'highpass', 'lowpass', 'combo', 'crushecho', 'noisepulse', 'shepard'];
 
 export function useAutoEffects(engine: AutomixEngine, enabled: boolean): FxName | null {
   const [name, setName] = useState<FxName | null>(null);
@@ -26,7 +28,7 @@ export function useAutoEffects(engine: AutomixEngine, enabled: boolean): FxName 
         if (progress >= 0.65) off();
         else if (progress >= 0.3 && !used) {
           // Never take over an effect that was switched on by hand
-          const free = CHOICES.filter((fx) => !audioEngine.fx?.isOn(fx));
+          const free = CHOICES.filter((fx) => !audioEngine.fx?.isOn(fx) && !getSettings().effectsOff.includes(fx));
           picked = free[Math.floor(Math.random() * free.length)] ?? null;
           used = true;
           if (picked) audioEngine.fx?.set(picked, true, event.bpm);

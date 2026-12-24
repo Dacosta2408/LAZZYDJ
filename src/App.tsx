@@ -15,6 +15,7 @@ import { DECK_COLOR, DeckId } from './components/waveform';
 import { loadCues, makeHotCue, saveCues } from './utils/cueStore';
 import { beatPhase, gridFor } from './audio/beatGrid';
 import { LibraryManager } from './components/LibraryManager';
+import { isFolder, isInside } from './components/library/CrateTree';
 import { MiniTransitionMode, MiniAutomixState } from './components/MiniController';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { generateSmartRandomQueue } from './utils/smartAutomixQueue';
@@ -132,7 +133,13 @@ export default function App() {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   // Smart crates are filled from their rules every time the library changes
   const shownPlaylists = useMemo(
-    () => playlists.map((p) => (p.smartCriteria ? { ...p, tracks: tracks.filter((t) => matchesSmart(t, p.smartCriteria!)) } : p)),
+    () => {
+      const filled = playlists.map((p) => (p.smartCriteria ? { ...p, tracks: tracks.filter((t) => matchesSmart(t, p.smartCriteria!)) } : p));
+      // A folder shows every song in the crates inside it
+      return filled.map((p) => (isFolder(p)
+        ? { ...p, tracks: [...new Set(filled.filter((c) => !isFolder(c) && isInside(filled, c.parentId, p.id)).flatMap((c) => c.tracks))] }
+        : p));
+    },
     [playlists, tracks]
   );
   const [activePlaylistId, setActivePlaylistId] = useState('pl-all');
@@ -228,11 +235,11 @@ export default function App() {
 
     const initialPlaylists: Playlist[] = [
       { id: 'pl-all', name: 'All Audio', tracks: demoTracks, iconType: 'all' },
-      { id: 'pl-main', name: 'Main Stage Tech', tracks: [demoTracks[0], demoTracks[1], demoTracks[2]], color: '#06b6d4' },
-      { id: 'pl-smart-house', name: '⚡ House & Electro (124-128)', tracks: demoTracks.filter(t => t.bpm >= 124 && t.bpm <= 128), iconType: 'smart' },
-      { id: 'pl-smart-melodic', name: '⚡ Camelot Keys (8A / 8B)', tracks: demoTracks.filter(t => t.camelotKey.includes('8')), iconType: 'smart' },
-      { id: 'pl-dnb', name: 'Fast Bass & DnB', tracks: [demoTracks[4], demoTracks[3]], color: '#ec4899' },
-      { id: 'pl-local', name: 'Hard Drive Imported', tracks: [], color: '#f59e0b' },
+      { id: 'pl-main', name: 'Main Stage Tech', tracks: [demoTracks[0], demoTracks[1], demoTracks[2]], color: '#06b6d4', isCustom: true },
+      { id: 'pl-smart-house', name: 'House & Electro (124-128)', tracks: [], iconType: 'smart', isCustom: true, smartCriteria: { bpmEnabled: true, minBpm: 124, maxBpm: 128 } },
+      { id: 'pl-smart-melodic', name: 'Camelot Keys (8A / 8B)', tracks: [], iconType: 'smart', isCustom: true, smartCriteria: { keyEnabled: true, camelotKeys: ['8A', '8B'] } },
+      { id: 'pl-dnb', name: 'Fast Bass & DnB', tracks: [demoTracks[4], demoTracks[3]], color: '#ec4899', isCustom: true },
+      { id: 'pl-local', name: 'Hard Drive Imported', tracks: [], color: '#f59e0b', isCustom: true },
     ];
     setPlaylists(initialPlaylists);
 
@@ -617,13 +624,15 @@ export default function App() {
           return track;
         });
         addToLibrary(restored);
-        const crates: Array<{ id: string; name: string; color?: string; iconType?: Playlist['iconType']; smartCriteria?: Playlist['smartCriteria']; trackIds: string[] }> =
+        const crates: Array<{ id: string; name: string; parentId?: string; color?: string; iconType?: Playlist['iconType']; smartCriteria?: Playlist['smartCriteria']; trackIds: string[] }> =
           JSON.parse(localStorage.getItem('lazzydj.crates') || '[]');
+        // Once crates have been saved this way, the saved list is the whole list
+        const complete = localStorage.getItem('lazzydj.crates.full') === '1';
         setPlaylists((prev) => {
           const all = prev.find((p) => p.id === 'pl-all')?.tracks ?? [];
           const byId = new Map(all.map((t) => [t.id, t]));
           return [
-            ...prev.filter((p) => !crates.some((c) => c.id === p.id)),
+            ...prev.filter((p) => p.id === 'pl-all' || (!complete && !crates.some((c) => c.id === p.id))),
             ...crates.map(({ trackIds, ...crate }) => ({
               ...crate,
               isCustom: true,
@@ -644,8 +653,9 @@ export default function App() {
     if (!libraryReady) return;
     const crates = playlists
       .filter((p) => p.isCustom)
-      .map(({ id, name, color, iconType, smartCriteria, tracks: songs }) => ({ id, name, color, iconType, smartCriteria, trackIds: songs.map((t) => t.id) }));
+      .map(({ id, name, parentId, color, iconType, smartCriteria, tracks: songs }) => ({ id, name, parentId, color, iconType, smartCriteria, trackIds: songs.map((t) => t.id) }));
     localStorage.setItem('lazzydj.crates', JSON.stringify(crates));
+    localStorage.setItem('lazzydj.crates.full', '1');
   }, [playlists, libraryReady]);
 
   const addToCrate = useCallback((match: { id?: string; name?: string }, track: Track) => {
@@ -713,21 +723,27 @@ export default function App() {
     return result;
   }, [addToLibrary, addToCrate]);
 
-  const handleRemoveTrack = useCallback(async (track: Track) => {
-    if (!window.confirm(`Remove "${track.title}" from your library? The original file is not deleted.`)) return;
-    try {
-      await removeStoredTrack(track.id);
-    } catch (err) {
-      console.error('Could not remove the saved song:', err);
-      setLibraryNotice('That song could not be removed.');
-      return;
+  const handleRemoveTracks = useCallback(async (list: Track[]) => {
+    const mine = list.filter((t) => t.source === 'local');
+    if (!mine.length) return;
+    const what = mine.length === 1 ? `"${mine[0].title}"` : `${mine.length} songs`;
+    if (!window.confirm(`Remove ${what} from your library? The original files are not deleted.`)) return;
+    for (const track of mine) {
+      try {
+        await removeStoredTrack(track.id);
+      } catch (err) {
+        console.error('Could not remove the saved song:', err);
+        setLibraryNotice(`"${track.title}" could not be removed.`);
+        continue;
+      }
+      for (const [sig, known] of knownFilesRef.current) if (known.id === track.id) knownFilesRef.current.delete(sig);
+      forgetAudio(track.id);
+      automixHook.engine.removeFromQueue(track.id);
+      setTracks((prev) => prev.filter((t) => t.id !== track.id));
+      setPlaylists((prev) => prev.map((pl) => ({ ...pl, tracks: pl.tracks.filter((t) => t.id !== track.id) })));
     }
-    for (const [sig, known] of knownFilesRef.current) if (known.id === track.id) knownFilesRef.current.delete(sig);
-    forgetAudio(track.id);
-    automixHook.engine.removeFromQueue(track.id);
-    setTracks((prev) => prev.filter((t) => t.id !== track.id));
-    setPlaylists((prev) => prev.map((pl) => ({ ...pl, tracks: pl.tracks.filter((t) => t.id !== track.id) })));
   }, [automixHook.engine]);
+  const handleRemoveTrack = useCallback((track: Track) => handleRemoveTracks([track]), [handleRemoveTracks]);
 
   // Previous / next song from the list shown in the library
   const stepTrack = useCallback((deckId: DeckId, direction: 1 | -1) => {
@@ -788,23 +804,58 @@ export default function App() {
     };
   }, []);
 
-  const handleCreatePlaylist = useCallback((name: string, smartCriteria?: Playlist['smartCriteria']) => {
+  const handleCreatePlaylist = useCallback((name: string, smartCriteria?: Playlist['smartCriteria'], options: { folder?: boolean; parentId?: string; tracks?: Track[] } = {}) => {
     const newPl: Playlist = {
-      id: `pl-${smartCriteria ? 'smart-' : 'custom-'}${Date.now()}`,
+      id: `pl-${smartCriteria ? 'smart-' : options.folder ? 'folder-' : 'custom-'}${Date.now()}`,
       name,
-      tracks: [],
+      tracks: options.tracks ?? [],
       smartCriteria,
+      parentId: options.parentId,
       isCustom: true,
-      iconType: smartCriteria ? 'smart' : 'crate',
+      iconType: options.folder ? 'folder' : smartCriteria ? 'smart' : 'crate',
       color: smartCriteria ? '#f59e0b' : '#06b6d4',
     };
     setPlaylists((prev) => [...prev, newPl]);
     setActivePlaylistId(newPl.id);
+    return newPl.id;
   }, []);
 
   const handleDeletePlaylist = useCallback((id: string) => {
-    setPlaylists((prev) => prev.filter((p) => p.id !== id));
+    setPlaylists((prev) => {
+      const gone = prev.find((p) => p.id === id);
+      return prev.filter((p) => p.id !== id).map((p) => (p.parentId === id ? { ...p, parentId: gone?.parentId } : p));
+    });
     setActivePlaylistId('pl-all');
+  }, []);
+
+  const handleRenamePlaylist = useCallback((id: string, name: string) => {
+    setPlaylists((prev) => prev.map((p) => (p.id === id ? { ...p, name } : p)));
+  }, []);
+
+  const handleMovePlaylist = useCallback((id: string, parentId?: string) => {
+    // A folder can't go inside itself
+    setPlaylists((prev) => (isInside(prev, parentId, id) ? prev : prev.map((p) => (p.id === id ? { ...p, parentId } : p))));
+  }, []);
+
+  const handleShiftPlaylist = useCallback((id: string, delta: 1 | -1) => {
+    setPlaylists((prev) => {
+      const from = prev.findIndex((p) => p.id === id);
+      if (from < 0) return prev;
+      const same = prev.map((p, i) => (p.id !== 'pl-all' && p.parentId === prev[from].parentId ? i : -1)).filter((i) => i >= 0);
+      const to = same[same.indexOf(from) + delta];
+      if (to === undefined) return prev;
+      const next = [...prev];
+      [next[from], next[to]] = [next[to], next[from]];
+      return next;
+    });
+  }, []);
+
+  const handleAddToCrate = useCallback((crateId: string, songs: Track[]) => {
+    songs.forEach((track) => addToCrate({ id: crateId }, track));
+  }, [addToCrate]);
+
+  const handleRemoveFromCrate = useCallback((crateId: string, trackIds: string[]) => {
+    setPlaylists((prev) => prev.map((p) => (p.id === crateId ? { ...p, tracks: p.tracks.filter((t) => !trackIds.includes(t.id)) } : p)));
   }, []);
 
   const handleUpdateTrack = useCallback((updatedTrack: Track) => {
@@ -1312,6 +1363,12 @@ export default function App() {
             onSelectPlaylist={setActivePlaylistId}
             onCreatePlaylist={handleCreatePlaylist}
             onDeletePlaylist={handleDeletePlaylist}
+            onRenamePlaylist={handleRenamePlaylist}
+            onMovePlaylist={handleMovePlaylist}
+            onShiftPlaylist={handleShiftPlaylist}
+            onAddToCrate={handleAddToCrate}
+            onRemoveFromCrate={handleRemoveFromCrate}
+            onRemoveTracks={handleRemoveTracks}
             onLoadTrackToDeck={handleLoadTrackToDeck}
             onAddTracksFromFiles={handleAddTracksFromFiles}
             deckACamelotKey={deckA.camelotKey}

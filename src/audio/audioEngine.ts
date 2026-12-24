@@ -183,6 +183,12 @@ class AudioEngine {
     };
   }
 
+  /** Where extra sounds join the mix */
+  public getMasterInput(): AudioNode {
+    this.getContext();
+    return this.masterGain!;
+  }
+
   public getDeck(deckId: 'A' | 'B' | 'C' | 'D'): DeckAudioNodes {
     if (deckId === 'A') return this.deckA;
     if (deckId === 'B') return this.deckB;

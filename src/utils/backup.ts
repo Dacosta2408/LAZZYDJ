@@ -12,7 +12,12 @@ export function makeBackup(playlists: Playlist[], tracks: Track[]) {
     exportedAt: new Date().toISOString(),
     crates: playlists
       .filter((p) => p.isCustom)
-      .map(({ name, color, iconType, smartCriteria, tracks: songs }) => ({ name, color, iconType, smartCriteria, songs: songs.map(songKey) })),
+      .map(({ name, parentId, color, iconType, smartCriteria, tracks: songs }) => ({
+        name, color, iconType, smartCriteria,
+        folder: playlists.find((p) => p.id === parentId)?.name,
+        // A folder's songs belong to the crates inside it
+        songs: iconType === 'folder' ? [] : songs.map(songKey),
+      })),
     songs: tracks.map((t) => {
       const cues = loadCues(t.id);
       return {
@@ -66,6 +71,14 @@ export function readBackup(backup: Backup, playlists: Playlist[], tracks: Track[
       merged.push({ id: `pl-import-${Date.now()}-${i}`, name, color, iconType, smartCriteria, isCustom: true, tracks: songs });
     }
   });
+
+  // Put crates back inside their folders
+  for (const crate of backup.crates) {
+    if (!crate.folder) continue;
+    const folder = merged.find((p) => p.iconType === 'folder' && p.name === crate.folder);
+    const at = merged.findIndex((p) => p.isCustom && p.name === crate.name && p !== folder);
+    if (folder && at >= 0) merged[at] = { ...merged[at], parentId: folder.id };
+  }
 
   return { playlists: merged, changed, crates, found, missing };
 }

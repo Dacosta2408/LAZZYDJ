@@ -111,6 +111,7 @@ export interface Playlist {
   name: string;
   tracks: Track[];
   isCustom?: boolean;
+  parentId?: string; // the folder this sits in
   color?: string; // Serato crate color tag
   iconType?: 'all' | 'crate' | 'smart' | 'prepare' | 'history' | 'folder';
   description?: string;

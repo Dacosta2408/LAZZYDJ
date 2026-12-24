@@ -1,4 +1,5 @@
-﻿const { app, BrowserWindow, ipcMain, session } = require('electron');
+﻿const { app, BrowserWindow, ipcMain, session, shell } = require('electron');
+const http = require('http');
 const path = require('path');
 
 const isDev = !app.isPackaged;
@@ -33,6 +34,45 @@ ipcMain.on('window:maximize', (event) => {
   else win.maximize();
 });
 ipcMain.on('window:close', (event) => windowOf(event)?.close());
+
+// Links that may be opened in the normal web browser
+const isSpotifyUrl = (value) => {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && ['open.spotify.com', 'developer.spotify.com', 'accounts.spotify.com'].includes(url.hostname);
+  } catch {
+    return false;
+  }
+};
+ipcMain.on('open:external', (event, url) => { if (isSpotifyUrl(url)) shell.openExternal(url); });
+
+// Spotify sends the sign-in answer back to this computer only
+let waiting = null;
+ipcMain.handle('spotify:login', (event, url) => {
+  if (!isSpotifyUrl(url)) return { error: 'That is not a Spotify address.' };
+  waiting?.('Sign-in was started again.');
+  return new Promise((resolve) => {
+    let timer = null;
+    const server = http.createServer((req, res) => {
+      const answer = new URL(req.url, 'http://127.0.0.1');
+      if (answer.pathname !== '/callback') { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', Connection: 'close' });
+      res.end('<p>You can close this tab and go back to LazyDJ.</p>');
+      const code = answer.searchParams.get('code');
+      finish(code ? { code, state: answer.searchParams.get('state') } : { error: 'Spotify sign-in was cancelled.' });
+    });
+    const finish = (result) => {
+      clearTimeout(timer);
+      waiting = null;
+      server.close();
+      resolve(result);
+    };
+    waiting = (error) => finish({ error });
+    server.on('error', () => finish({ error: 'LazyDJ could not listen for the Spotify answer. Close other copies and try again.' }));
+    server.listen(43821, '127.0.0.1', () => shell.openExternal(url));
+    timer = setTimeout(() => finish({ error: 'Sign-in took too long. Try again.' }), 180000);
+  });
+});
 
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(allowed.includes(perm)));

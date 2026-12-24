@@ -34,7 +34,7 @@ export const SAMPLER_BANKS: Record<string, SamplerPadDefinition[]> = {
   ],
 };
 
-export function triggerSamplerSound(ctx: AudioContext, pad: SamplerPadDefinition, volume = 0.8) {
+export function triggerSamplerSound(ctx: AudioContext, pad: SamplerPadDefinition, volume = 0.8, out: AudioNode = ctx.destination) {
   if (!ctx) return;
   if (ctx.state === 'suspended') {
     ctx.resume();
@@ -43,7 +43,7 @@ export function triggerSamplerSound(ctx: AudioContext, pad: SamplerPadDefinition
   const now = ctx.currentTime;
   const master = ctx.createGain();
   master.gain.setValueAtTime(volume, now);
-  master.connect(ctx.destination);
+  master.connect(out);
 
   switch (pad.type) {
     case 'hihat': {

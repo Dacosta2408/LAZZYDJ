@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useSettings } from '../utils/settings';
 import { audioEngine } from '../audio/audioEngine';
 import { gridFor } from '../audio/beatGrid';
-import { FX_LIST, FxName } from '../audio/fxRack';
+import { FX_LIST, FxName, ONE_SHOTS } from '../audio/fxRack';
 import { DeckState } from '../types';
 import { DECK_COLOR, DECK_NUMBER, DeckId, drawWave, levelBetween, peaksFor, useAnimatedCanvas, waveStep } from './waveform';
 
@@ -26,7 +26,7 @@ export const CenterConsole: React.FC<CenterConsoleProps> = (props) => {
   const [fxOn, setFxOn] = useState<FxName[]>(() => FX_LIST.map((fx) => fx.name).filter((name) => audioEngine.fx?.isOn(name)));
   const drag = useRef<{ y: number; deckId: DeckId } | null>(null);
   const fadeTimer = useRef(0);
-  const { fadeBeats } = useSettings();
+  const { fadeBeats, effectsOff } = useSettings();
   const columns = [...decks].sort((a, b) => (a.deckId < b.deckId ? -1 : 1));
   const tempo = (decks.find((d) => d.isPlaying) ?? decks[0])?.bpm || 120;
 
@@ -53,8 +53,17 @@ export const CenterConsole: React.FC<CenterConsoleProps> = (props) => {
   };
 
   const [page, setPage] = useState(0);
-  const shown = FX_LIST.slice(page * 8, page * 8 + 8);
-  const hiddenOn = FX_LIST.some((fx) => fxOn.includes(fx.name) && !shown.includes(fx));
+  const usable = FX_LIST.filter((fx) => !effectsOff.includes(fx.name));
+  const pages = Math.max(1, Math.ceil(usable.length / 8));
+  const current = Math.min(page, pages - 1);
+  const shown = usable.slice(current * 8, current * 8 + 8);
+  const hiddenOn = usable.some((fx) => fxOn.includes(fx.name) && !shown.includes(fx));
+
+  // Effects switched off in Settings stop straight away
+  useEffect(() => {
+    effectsOff.forEach((name) => audioEngine.fx?.set(name as FxName, false, 120));
+    setFxOn((list) => list.filter((name) => !effectsOff.includes(name)));
+  }, [effectsOff]);
 
   // Brake is a one-off: the music winds down and stops. With echo, the last beat rings on.
   const brake = (withEcho: boolean) => {
@@ -166,20 +175,16 @@ export const CenterConsole: React.FC<CenterConsoleProps> = (props) => {
       </div>
 
       <div className="cc-pages" role="group" aria-label="Effect page">
-        {[0, 1].map((n) => (
-          <button key={n} id={`fx-page-${n + 1}`} className={`${page === n ? 'is-page' : ''} ${page !== n && hiddenOn ? 'has-on' : ''}`} onClick={() => setPage(n)} aria-pressed={page === n}>EFFECTS {n + 1}</button>
-        ))}
+        <button id="fx-page-prev" onClick={() => setPage((current + pages - 1) % pages)} disabled={pages < 2} aria-label="Previous effects">‹</button>
+        <span className={hiddenOn ? 'has-on' : ''}>EFFECTS {current + 1}/{pages}</span>
+        <button id="fx-page-next" onClick={() => setPage((current + 1) % pages)} disabled={pages < 2} aria-label="Next effects">›</button>
       </div>
       <div className="cc-fx">
-        {shown.map((fx) => (
+        {shown.map((fx) => (ONE_SHOTS.includes(fx.name) ? (
+          <button key={fx.name} id={`fx-${fx.name}`} className="dk-btn" onClick={() => brake(fx.name === 'echobrake')} title={fx.name === 'brake' ? 'The music winds down and stops. Press play to carry on' : 'Brake with an echo tail'}>{fx.label}</button>
+        ) : (
           <button key={fx.name} id={`fx-${fx.name}`} className={`dk-btn ${fxOn.includes(fx.name) ? 'dk-on' : ''}`} onClick={() => toggleFx(fx.name)} aria-pressed={fxOn.includes(fx.name)} title={`${fx.label}: click to turn on, click again to turn off`}>{fx.label}</button>
-        ))}
-        {page === 1 && (
-          <>
-            <button id="fx-brake" className="dk-btn" onClick={() => brake(false)} title="The music winds down and stops. Press play to carry on">BRAKE</button>
-            <button id="fx-echobrake" className="dk-btn" onClick={() => brake(true)} title="Brake with an echo tail">ECHO BRAKE</button>
-          </>
-        )}
+        )))}
       </div>
       <div className="cc-row">
         <button className="dk-btn" onClick={() => props.onCloneDeck('A', 'B')} title="Copy the song and position from deck 1 to deck 2 (deck 2 must be stopped)">1 → 2</button>

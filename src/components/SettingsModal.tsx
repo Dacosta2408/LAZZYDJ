@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { audioEngine } from '../audio/audioEngine';
 import type { AutomixConfig } from '../audio/automixEngine';
 import { DEFAULT_SETTINGS, Settings, updateSettings, useSettings } from '../utils/settings';
+import { FX_LIST } from '../audio/fxRack';
 import { setWaveStyle, useWaveStyle, WAVE_STYLES } from './waveform';
 
 interface SettingsModalProps {
@@ -45,6 +46,7 @@ const SHORTCUTS = [
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, automixConfig, onAutomixChange, onResetLayout }) => {
   const settings = useSettings();
+  const [tab, setTab] = useState<'general' | 'effects'>('general');
   const waveStyle = useWaveStyle();
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
   const canPickOutput = typeof (AudioContext.prototype as any).setSinkId === 'function';
@@ -83,6 +85,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, a
           <button id="btn-settings-close" type="button" className="dk-btn" onClick={onClose} aria-label="Close settings"><X /></button>
         </div>
 
+        <div className="st-tabs" role="tablist">
+          {(['general', 'effects'] as const).map((t) => (
+            <button key={t} id={`st-tab-${t}`} type="button" role="tab" aria-selected={tab === t} className={`dk-btn ${tab === t ? 'dk-on' : ''}`} onClick={() => setTab(t)}>{t === 'general' ? 'General' : 'Effects'}</button>
+          ))}
+        </div>
+
+        {tab === 'effects' ? (
+          <div className="st-fx">
+            <Choice label="Auto effects during Auto Mix" value={settings.autoEffects} options={ON_OFF} onChange={(autoEffects) => updateSettings({ autoEffects })} />
+            <p>Choose which effects appear between the decks and can be picked by Auto Effects.</p>
+            <div className="st-fx-grid">
+              {FX_LIST.map((fx) => {
+                const on = !settings.effectsOff.includes(fx.name);
+                return (
+                  <button key={fx.name} id={`st-fx-${fx.name}`} type="button" className={`dk-btn ${on ? 'dk-on' : ''}`} aria-pressed={on} onClick={() => updateSettings({ effectsOff: on ? [...settings.effectsOff, fx.name] : settings.effectsOff.filter((n) => n !== fx.name) })}>
+                    <span>{fx.label}</span><b>{on ? 'ON' : 'OFF'}</b>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="st-choices">
+              <button type="button" className="dk-btn" onClick={() => updateSettings({ effectsOff: [] })}>All on</button>
+              <button type="button" className="dk-btn" onClick={() => updateSettings({ effectsOff: FX_LIST.map((fx) => fx.name) })}>All off</button>
+            </div>
+          </div>
+        ) : (
         <div className="st-columns">
           <section>
             <h3>Sound</h3>
@@ -135,6 +163,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, a
             ))}
           </section>
         </div>
+
+        )}
 
         <div className="st-foot">
           <button id="btn-settings-layout" type="button" className="dk-btn" onClick={onResetLayout}>Reset deck and library sizes</button>

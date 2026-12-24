@@ -3,14 +3,16 @@ import { Track, Playlist } from '../types';
 import { evaluateHarmonicMix } from '../audio/analyzer';
 import { audioEngine } from '../audio/audioEngine';
 import { ImportItem, TRACK_DRAG_TYPE, itemsFromDrop } from '../utils/importFiles';
-import { SeratoCrateTree } from './library/SeratoCrateTree';
+import { CrateTree, isFolder, LibraryView } from './library/CrateTree';
+import { DjFxManager } from './library/DjFxManager';
+import { SpotifyPane } from './library/SpotifyPane';
+import type { FxDeck } from '../utils/djfx';
 import { SmartCrateModal } from './library/SmartCrateModal';
 import { SeratoPreparePane } from './library/SeratoPreparePane';
 import { SeratoHistoryPane, HistoryItem } from './library/SeratoHistoryPane';
 import { SeratoWaveformPreview } from './library/SeratoWaveformPreview';
 import { CamelotKeyBadge } from './library/CamelotKeyBadge';
 import { CoverFlowCarousel } from './library/CoverFlowCarousel';
-import { SamplerPadSection } from './SamplerPadSection';
 import { AutomixToolbarControl, MiniAutomixState, MiniTransitionMode } from './AutomixToolbarControl';
 import { 
   Search, 
@@ -52,7 +54,13 @@ export interface LibraryManagerProps {
   playlists: Playlist[];
   activePlaylistId: string;
   onSelectPlaylist: (id: string) => void;
-  onCreatePlaylist: (name: string, smartCriteria?: Playlist['smartCriteria']) => void;
+  onCreatePlaylist: (name: string, smartCriteria?: Playlist['smartCriteria'], options?: { folder?: boolean; parentId?: string; tracks?: Track[] }) => string;
+  onRenamePlaylist: (id: string, name: string) => void;
+  onMovePlaylist: (id: string, parentId?: string) => void;
+  onShiftPlaylist: (id: string, delta: 1 | -1) => void;
+  onAddToCrate: (crateId: string, songs: Track[]) => void;
+  onRemoveFromCrate: (crateId: string, trackIds: string[]) => void;
+  onRemoveTracks: (songs: Track[]) => void;
   onDeletePlaylist: (id: string) => void;
   onLoadTrackToDeck: (deckId: 'A' | 'B' | 'C' | 'D', track: Track) => void;
   onAddTracksFromFiles: (files: FileList | File[] | ImportItem[]) => Promise<unknown>;
@@ -109,7 +117,7 @@ function readList<T>(key: string): T[] {
 type SortField = 'index' | 'title' | 'artist' | 'bpm' | 'key' | 'duration' | 'rating' | 'genre' | 'year';
 type SortDirection = 'asc' | 'desc';
 type SearchScope = 'all' | 'title' | 'artist' | 'bpm' | 'key' | 'genre' | 'comment';
-type UtilityPanelType = 'none' | 'queue' | 'prepare' | 'history' | 'coverflow' | 'sampler' | 'detail';
+type UtilityPanelType = 'none' | 'queue' | 'prepare' | 'history' | 'coverflow' | 'detail';
 
 const SERATO_COLORS = [
   { name: 'Cyan', color: '#06b6d4' },
@@ -128,6 +136,12 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   onSelectPlaylist,
   onCreatePlaylist,
   onDeletePlaylist,
+  onRenamePlaylist,
+  onMovePlaylist,
+  onShiftPlaylist,
+  onAddToCrate,
+  onRemoveFromCrate,
+  onRemoveTracks,
   onLoadTrackToDeck,
   onAddTracksFromFiles,
   deckACamelotKey,
@@ -167,7 +181,13 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   className: customClassName,
 }) => {
   // Navigation View: 'crates' (default table), 'prepare', 'history', 'files'
-  const [activeView, setActiveView] = useState<'crates' | 'prepare' | 'history' | 'files'>('crates');
+  const [activeView, setActiveView] = useState<LibraryView>('crates');
+  const [djDeck, setDjDeck] = useState<FxDeck>('A');
+  // Songs ticked in the list, and the crate that new files go into
+  const [picked, setPicked] = useState<string[]>([]);
+  const lastPicked = useRef<string | null>(null);
+  const crateInputRef = useRef<HTMLInputElement | null>(null);
+  const importCrate = useRef('');
 
   // Left Crate Tree Toggle
   const [isCratesVisible, setIsCratesVisible] = useState<boolean>(true);
@@ -175,7 +195,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   // Crates sidebar width: drag the handle, or double-click it to reset
   const [cratesWidth, setCratesWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('lazzydj.cratesWidth'));
-    return saved >= 180 && saved <= 480 ? saved : 208;
+    return saved >= 180 && saved <= 480 && saved !== 208 ? saved : 244;
   });
   const resizeCrates = (width: number) => {
     const next = Math.round(Math.max(180, Math.min(480, width)));
@@ -285,6 +305,16 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
     }
     return currentPlaylist.tracks;
   }, [currentPlaylist, tracks]);
+
+  const openCrate = activeView === 'crates' && currentPlaylist && currentPlaylist.id !== 'pl-all' ? currentPlaylist : null;
+  const editable = openCrate && !isFolder(openCrate) && !openCrate.smartCriteria ? openCrate : null;
+  const targetCrates = playlists.filter((p) => p.id !== 'pl-all' && !isFolder(p) && !p.smartCriteria && p.id !== editable?.id);
+  useEffect(() => setPicked([]), [activePlaylistId, activeView]);
+
+  const addSongsTo = (id: string) => {
+    importCrate.current = id;
+    crateInputRef.current?.click();
+  };
 
   // Filtered & Sorted Tracks
   const filteredAndSortedTracks = useMemo(() => {
@@ -398,6 +428,20 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
     sortField,
     sortDirection,
   ]);
+
+  const pickedSongs = filteredAndSortedTracks.filter((t) => picked.includes(t.id));
+  const togglePicked = (id: string, range: boolean) => {
+    const ids = filteredAndSortedTracks.map((t) => t.id);
+    const from = lastPicked.current ? ids.indexOf(lastPicked.current) : -1;
+    lastPicked.current = id;
+    setPicked((list) => {
+      if (range && from >= 0) {
+        const to = ids.indexOf(id);
+        return [...new Set([...list, ...ids.slice(Math.min(from, to), Math.max(from, to) + 1)])];
+      }
+      return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+    });
+  };
 
   // Handle column header click for sorting
   const handleSort = (field: SortField) => {
@@ -624,6 +668,27 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
         accept="audio/*,.mp3,.wav,.flac,.aac,.ogg,.m4a"
         className="hidden"
         onChange={handleFileInputChange}
+      />
+      <input
+        ref={crateInputRef}
+        id="crate-file-input"
+        type="file"
+        multiple
+        accept="audio/*,.mp3,.wav,.flac,.aac,.ogg,.m4a"
+        className="hidden"
+        onChange={async (e) => {
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = '';
+          if (!files.length) return;
+          const crateId = importCrate.current;
+          setIsLoadingFiles(true);
+          try {
+            const added = (await onAddTracksFromFiles(files)) as Track[];
+            onAddToCrate(crateId, added);
+          } finally {
+            setIsLoadingFiles(false);
+          }
+        }}
       />
       <input
         ref={folderInputRef}
@@ -891,21 +956,6 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
               <span className="tb-label">CoverFlow</span>
             </button>
 
-            {/* 3. Sampler Pad Toggle */}
-            <button
-              id="btn-toggle-sampler"
-              onClick={() => toggleUtilityPanel('sampler')}
-              className={`px-2 py-1 rounded text-xs flex items-center gap-1 transition-all cursor-pointer ${
-                activeUtilityPanel === 'sampler'
-                  ? 'bg-orange-950 text-orange-300 border border-orange-500 font-bold'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
-              }`}
-              title="Toggle 8-Pad Performance Sampler Panel"
-            >
-              <SlidersHorizontal className="w-3 h-3 text-orange-400" />
-              <span className="tb-label">Sampler</span>
-            </button>
-
             {/* 4. Track Inspector Toggle */}
             <button
               id="btn-toggle-inspector"
@@ -1003,15 +1053,19 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
             className="w-full md:w-[var(--crates-width)] shrink-0 flex flex-col min-h-0 overflow-hidden"
             style={{ '--crates-width': `${cratesWidth}px` } as React.CSSProperties}
           >
-            <SeratoCrateTree
+            <CrateTree
               playlists={playlists}
               activePlaylistId={activePlaylistId}
               onSelectPlaylist={onSelectPlaylist}
-              onCreatePlaylist={onCreatePlaylist}
+              onCreate={(name, options) => onCreatePlaylist(name, undefined, options)}
               onCreateSmart={() => setIsSmartOpen(true)}
-              onDeletePlaylist={onDeletePlaylist}
-              onAddFolder={() => folderInputRef.current?.click()}
-              onDropOnCrate={onDropOnCrate}
+              onRename={onRenamePlaylist}
+              onDelete={onDeletePlaylist}
+              onMove={onMovePlaylist}
+              onShift={onShiftPlaylist}
+              onAddSongs={addSongsTo}
+              onImportFolder={() => folderInputRef.current?.click()}
+              onDropSong={onDropOnCrate}
               totalTrackCount={tracks.length}
               prepareCount={prepareTracks.length}
               historyCount={historyItems.length}
@@ -1020,7 +1074,10 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                 setActiveView(v);
                 if (v === 'prepare') setActiveUtilityPanel('prepare');
                 if (v === 'history') setActiveUtilityPanel('history');
+                if (v === 'djfx' || v === 'spotify') setActiveUtilityPanel('none');
               }}
+              djDeck={djDeck}
+              onDjDeck={setDjDeck}
             />
           </div>
         )}
@@ -1037,7 +1094,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
             tabIndex={0}
             title="Drag to widen folders and crates (double-click to reset)"
             onPointerDown={startCratesResize}
-            onDoubleClick={() => resizeCrates(208)}
+            onDoubleClick={() => resizeCrates(244)}
             onKeyDown={(e) => {
               if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
               e.preventDefault();
@@ -1049,9 +1106,19 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
         )}
 
         {/* Center / Primary View */}
-        {activeView === 'files' ? (
+        {activeView === 'djfx' ? (
+          <DjFxManager deck={djDeck} onDeck={setDjDeck} />
+        ) : activeView === 'spotify' ? (
+          <SpotifyPane
+            tracks={tracks}
+            onMakeCrate={(name, songs) => {
+              onCreatePlaylist(name, undefined, { tracks: songs });
+              setActiveView('crates');
+            }}
+          />
+        ) : activeView === 'files' ? (
           /* Add music from any drive */
-          <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center bg-[#0b0e14] rounded-md border-2 border-dashed border-slate-700 p-4 font-mono text-xs overflow-y-auto min-h-0">
+          <div className="lib-table flex-1 flex flex-col items-center justify-center gap-3 text-center bg-[#0b0e14] rounded-md border-2 border-dashed border-slate-700 p-4 font-mono text-xs overflow-y-auto min-h-0">
             <HardDrive className="w-8 h-8 text-cyan-400 shrink-0" />
             <span className="text-sm font-bold text-slate-200">Add music from this computer or another drive</span>
             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -1076,9 +1143,45 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
           </div>
         ) : (
           /* Main Serato DJ Table Grid */
-          <div className="flex-1 bg-[#0b0e14] rounded-md border border-slate-800/80 flex flex-col overflow-hidden min-w-0 min-h-0">
+          <div className="lib-table flex-1 bg-[#0b0e14] rounded-md border border-slate-800/80 flex flex-col overflow-hidden min-w-0 min-h-0">
+            {picked.length > 0 && pickedSongs.length > 0 ? (
+              <div className="lib-actions" id="selection-bar">
+                <strong>{pickedSongs.length} selected</strong>
+                <select value="" aria-label="Add to crate" onChange={(e) => { onAddToCrate(e.target.value, pickedSongs); setPicked([]); }}>
+                  <option value="" disabled>Add to crate…</option>
+                  {targetCrates.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+                {editable && (
+                  <>
+                    <select value="" aria-label="Move to crate" onChange={(e) => { onAddToCrate(e.target.value, pickedSongs); onRemoveFromCrate(editable.id, picked); setPicked([]); }}>
+                      <option value="" disabled>Move to crate…</option>
+                      {targetCrates.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                    <button type="button" id="btn-remove-from-crate" className="lib-key" onClick={() => { onRemoveFromCrate(editable.id, picked); setPicked([]); }}>Remove from crate</button>
+                  </>
+                )}
+                {onEnqueueAutomix && <button type="button" className="lib-key" onClick={() => { pickedSongs.forEach((t) => onEnqueueAutomix(t)); setPicked([]); }}>Add to Auto Mix</button>}
+                <button type="button" className="lib-key lib-key--danger" onClick={() => { onRemoveTracks(pickedSongs); setPicked([]); }} disabled={!pickedSongs.some((t) => t.source === 'local')}>Delete from library</button>
+                <span className="lib-spacer" />
+                <button type="button" className="lib-key" onClick={() => setPicked([])}>Clear</button>
+              </div>
+            ) : openCrate ? (
+              <div className="lib-actions" id="crate-bar">
+                <strong>{openCrate.name}</strong>
+                <span className="lib-muted">{isFolder(openCrate) ? 'Folder: every song in the crates inside' : openCrate.smartCriteria ? 'Smart crate: fills itself' : 'Tick songs to move or remove them'}</span>
+                <span className="lib-spacer" />
+                {editable && <button type="button" id="btn-crate-add-songs" className="lib-key lib-key--go" onClick={() => addSongsTo(editable.id)}><Upload className="w-3.5 h-3.5" />Add songs from PC</button>}
+              </div>
+            ) : null}
             {/* Serato Table Column Headers - Sticky, with explicit flex columns to prevent truncation */}
-            <div className="sticky top-0 z-10 bg-[#12151e] border-b border-slate-800 px-3 py-1.5 flex items-center gap-2 text-[10px] text-slate-400 font-bold uppercase tracking-wider select-none shrink-0">
+            <div className="lib-head sticky top-0 z-10 bg-[#12151e] border-b border-slate-800 px-3 py-1.5 flex items-center gap-2 text-[10px] text-slate-400 font-bold uppercase tracking-wider select-none shrink-0">
+              <input
+                type="checkbox"
+                className="lib-tick"
+                aria-label="Select all songs"
+                checked={pickedSongs.length > 0 && pickedSongs.length === filteredAndSortedTracks.length}
+                onChange={(e) => setPicked(e.target.checked ? filteredAndSortedTracks.map((t) => t.id) : [])}
+              />
               {/* # Index / Played / Color */}
               <div className="w-12 shrink-0 flex items-center gap-1">
                 <button
@@ -1240,8 +1343,17 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                           handleToggleAudition(track);
                         }
                       }}
-                      className={`px-3 py-1.5 flex items-center gap-2 transition-colors group relative cursor-pointer hover:bg-slate-800/70 focus-visible:ring-1 focus-visible:ring-cyan-400 focus-visible:outline-none ${rowBg}`}
+                      className={`lib-row ${isLoadedOnDeckA ? 'lib-row--a' : isLoadedOnDeckB ? 'lib-row--b' : ''} ${isSelected || picked.includes(track.id) ? 'lib-row--on' : ''} px-3 py-1.5 flex items-center gap-2 transition-colors group relative cursor-pointer hover:bg-slate-800/70 focus-visible:ring-1 focus-visible:ring-cyan-400 focus-visible:outline-none ${rowBg}`}
                     >
+                      <input
+                        type="checkbox"
+                        className="lib-tick"
+                        aria-label={`Select ${track.title}`}
+                        checked={picked.includes(track.id)}
+                        onClick={(e) => { e.stopPropagation(); togglePicked(track.id, e.shiftKey); }}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        onChange={() => {}}
+                      />
                       {/* # Index / Played circle / Color Tag */}
                       <div className="w-12 shrink-0 flex items-center gap-1.5">
                         <span className="w-4 text-[10px] text-slate-500 font-bold">
@@ -1530,7 +1642,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
         {activeUtilityPanel !== 'none' && (
           <div
             id="library-utility-panel"
-            className="w-full md:w-80 lg:w-96 bg-[#090b11] rounded-md border border-slate-800/90 flex flex-col font-mono text-xs select-none shrink-0 overflow-hidden min-h-0"
+            className="lib-side w-full md:w-80 lg:w-96 bg-[#090b11] rounded-md border border-slate-800/90 flex flex-col font-mono text-xs select-none shrink-0 overflow-hidden min-h-0"
           >
             {/* Panel Header Strip */}
             <div className="px-3 py-1.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between shrink-0">
@@ -1795,13 +1907,6 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                 </div>
               )}
 
-              {/* 5. SAMPLER PAD SECTION CONTENT */}
-              {activeUtilityPanel === 'sampler' && (
-                <div className="flex-1 min-h-0 flex flex-col p-2">
-                  <SamplerPadSection availableTracks={tracks} />
-                </div>
-              )}
-
               {/* 6. TRACK DETAIL & HARMONIC INSPECTOR CONTENT */}
               {activeUtilityPanel === 'detail' && selectedTrack && (
                 <div className="p-3 flex flex-col gap-3 flex-1 overflow-y-auto">
@@ -1899,7 +2004,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
       {/* ========================================================================= */}
       {/* 3. SERATO DJ BOTTOM STATUS BAR - Pinned & Never Clipped (shrink-0)        */}
       {/* ========================================================================= */}
-      <div className="flex items-center justify-between px-3 py-1.5 bg-[#090b10] border-t border-slate-800 text-[10px] text-slate-400 font-mono shrink-0 select-none">
+      <div className="lib-status flex items-center justify-between px-3 py-1.5 bg-[#090b10] border-t border-slate-800 text-[10px] text-slate-400 font-mono shrink-0 select-none">
         {/* Left: Total Tracks & Time */}
         <div className="flex items-center gap-2.5">
           <span className="font-bold text-slate-300">

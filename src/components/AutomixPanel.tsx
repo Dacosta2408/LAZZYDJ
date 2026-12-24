@@ -29,6 +29,9 @@ interface AutomixPanelProps {
   className?: string;
 }
 
+// Remembered while the full library is open
+let lastOrder: 'flow' | 'shuffle' | null = null;
+
 export const AutomixPanel: React.FC<AutomixPanelProps> = ({
   availableTracks = [],
   currentTrack = null,
@@ -65,6 +68,8 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
 
   const [showConfig, setShowConfig] = useState(false);
   const { autoEffects } = useSettings();
+  const [order, setOrderState] = useState(lastOrder);
+  const setOrder = (next: typeof lastOrder) => { lastOrder = next; setOrderState(next); };
   const running = state !== 'IDLE';
   const mixing = state === 'MIXING' && activeTransition;
 
@@ -73,6 +78,7 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
     const [item] = updated.splice(idx, 1);
     updated.splice(idx + delta, 0, item);
     engine.setQueue(updated);
+    setOrder(null);
     onReorder?.(updated);
   };
 
@@ -150,9 +156,9 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
           ))}
         </div>
         <button onClick={() => enqueue(availableTracks)} disabled={availableTracks.length === 0} className="dk-btn" title="Put every song in the queue">ADD ALL</button>
-        <button onClick={() => { engine.sortQueueByFlow(); onReorder?.(engine.getQueue()); }} disabled={queue.length <= 1} className="dk-btn" title="Order the queue by key and energy"><Sparkles />FLOW</button>
-        <button onClick={shuffleQueue} disabled={queue.length === 0} className="dk-btn" title="Shuffle the queue"><Shuffle />SHUFFLE</button>
-        <button onClick={clearQueue} disabled={queue.length === 0} className="dk-btn" title="Empty the queue"><Trash2 />CLEAR</button>
+        <button id="btn-am-flow" onClick={() => { engine.sortQueueByFlow(); onReorder?.(engine.getQueue()); setOrder('flow'); }} disabled={queue.length <= 1} aria-pressed={order === 'flow'} className={`dk-btn ${order === 'flow' ? 'dk-on' : ''}`} title="Order the queue by key and energy"><Sparkles />FLOW</button>
+        <button id="btn-am-shuffle" onClick={() => { shuffleQueue(); setOrder('shuffle'); }} disabled={queue.length === 0} aria-pressed={order === 'shuffle'} className={`dk-btn ${order === 'shuffle' ? 'dk-on' : ''}`} title="Shuffle the queue"><Shuffle />SHUFFLE</button>
+        <button onClick={() => { clearQueue(); setOrder(null); }} disabled={queue.length === 0} className="dk-btn" title="Empty the queue"><Trash2 />CLEAR</button>
         <button onClick={() => { setShowConfig(!showConfig); }} className={`dk-btn ${showConfig ? 'dk-on' : ''}`} title="Mix settings"><Settings2 />CONFIG</button>
       </div>
       </div>
@@ -175,7 +181,7 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
                   </div>
                   <button className="dk-btn" onClick={() => move(idx, -1)} disabled={idx === 0} title="Move up"><ChevronUp /></button>
                   <button className="dk-btn" onClick={() => move(idx, 1)} disabled={idx === queue.length - 1} title="Move down"><ChevronDown /></button>
-                  <button className="dk-btn" onClick={() => enqueueNext(track)} disabled={idx === 0} title="Play next"><FastForward /></button>
+                  <button className="dk-btn" onClick={() => { enqueueNext(track); setOrder(null); }} disabled={idx === 0} title="Play next"><FastForward /></button>
                   <button className="dk-btn" onClick={() => removeFromQueue(track.id)} title="Remove from queue"><Trash2 /></button>
                 </div>
               );

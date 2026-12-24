@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useSettings } from '../utils/settings';
 import { Play, Pause, SkipBack, SkipForward, X, Plus, Music, ArrowUpFromLine, RotateCcw } from 'lucide-react';
 import { DeckState } from '../types';
+import { DjFxPopup } from './DjFxPopup';
 import { HOT_CUE_COLORS } from '../utils/cueStore';
 import { DECK_COLOR, DECK_NUMBER, drawWave, levelBetween, peaksFor, useAnimatedCanvas, waveStep } from './waveform';
 
@@ -93,6 +94,7 @@ export const Deck: React.FC<DeckProps> = (props) => {
   });
 
   const drag = useRef<number | null>(null);
+  const [fxAnchor, setFxAnchor] = useState<HTMLElement | null>(null);
   const angleOf = (e: React.PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect();
     return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2);
@@ -184,6 +186,8 @@ export const Deck: React.FC<DeckProps> = (props) => {
           <button className="dk-btn dk-corner dk-tr" onClick={() => setRange(PITCH_RANGES[(PITCH_RANGES.indexOf(shownRange) + 1) % 3])} title="Change the tempo slider range">±{shownRange}</button>
           <button className="dk-btn dk-corner dk-bl" onClick={props.onRestart} disabled={!track} title="Back to the start of the song" aria-label="Restart"><RotateCcw /></button>
           <button className="dk-btn dk-corner dk-br" onClick={props.onEject} disabled={!track || deck.isPlaying} title={deck.isPlaying ? 'Pause the deck to eject' : 'Eject the song'} aria-label="Eject"><ArrowUpFromLine /></button>
+          <button id={`deck-${key}-djfx-btn`} className={`dk-btn dk-djfx ${fxAnchor ? 'dk-on' : ''}`} onClick={(e) => { const button = e.currentTarget; setFxAnchor((open) => (open ? null : button)); }} aria-expanded={!!fxAnchor} title="Your sound pads for this deck">DJ FX</button>
+          {fxAnchor && <DjFxPopup deck={id} anchor={fxAnchor} onClose={() => setFxAnchor(null)} />}
 
           <div
             id={`jogwheel-deck-${key}`}
