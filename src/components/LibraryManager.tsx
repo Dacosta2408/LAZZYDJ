@@ -1651,7 +1651,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
         {activeUtilityPanel !== 'none' && (
           <div
             id="library-utility-panel"
-            className="lib-side w-full md:w-80 lg:w-96 bg-[#090b11] rounded-md border border-slate-800/90 flex flex-col font-mono text-xs select-none shrink-0 overflow-hidden min-h-0"
+            className={`lib-side w-full ${activeUtilityPanel === 'coverflow' ? 'md:w-[40%]' : 'md:w-80 lg:w-96'} bg-[#090b11] rounded-md border border-slate-800/90 flex flex-col font-mono text-xs select-none shrink-0 overflow-hidden min-h-0`}
           >
             {/* Panel Header Strip */}
             <div className="px-3 py-1.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between shrink-0">

@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Track } from '../../types';
 import { Play, Disc, ArrowLeft, ArrowRight, Disc3 } from 'lucide-react';
 
@@ -12,13 +12,13 @@ interface CoverFlowCarouselProps {
 
 // Preset vibrant artistic album covers if track doesn't have custom art
 const ALBUM_COVERS = [
-  'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300&h=300&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=300&h=300&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=300&h=300&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=300&h=300&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?w=300&h=300&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1501386761578-eac5c94b800a?w=300&h=300&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?w=300&h=300&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=700&h=700&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=700&h=700&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=700&h=700&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=700&h=700&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?w=700&h=700&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1501386761578-eac5c94b800a?w=700&h=700&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?w=700&h=700&fit=crop&q=80',
 ];
 
 export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
@@ -28,14 +28,24 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   onLoadTrackToDeck,
   isFourDeck = false,
 }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [stage, setStage] = useState<HTMLDivElement | null>(null);
+  const [box, setBox] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    if (!stage) return;
+    const observer = new ResizeObserver(() => setBox({ width: stage.clientWidth, height: stage.clientHeight }));
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [stage]);
+
+  // The covers grow with the space. Room is left for the reflection under each one
+  const size = Math.round(Math.max(64, Math.min(box.height / 1.55, box.width * 0.6)));
+  const scale = size / 80;
 
   if (tracks.length === 0) return null;
 
-  const selectedIndex = Math.max(
-    0,
-    tracks.findIndex((t) => t.id === selectedTrackId)
-  );
+  // With nothing picked yet, start in the middle so both sides have covers
+  const found = tracks.findIndex((t) => t.id === selectedTrackId);
+  const selectedIndex = found >= 0 ? found : Math.floor((tracks.length - 1) / 2);
   const activeTrack = tracks[selectedIndex] || tracks[0];
 
   const handlePrev = () => {
@@ -51,12 +61,13 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   return (
     <div 
       id="coverflow-3d-carousel"
-      className="relative w-full h-36 bg-gradient-to-b from-[#0e121a] to-[#080a0f] border-b border-slate-800/80 overflow-hidden flex flex-col items-center justify-center select-none"
+      className="relative w-full flex-1 min-h-0 bg-gradient-to-b from-[#0e121a] to-[#080a0f] border-b border-slate-800/80 overflow-hidden flex flex-col items-center justify-center select-none"
     >
       {/* 3D Stage Container */}
       <div 
-        ref={containerRef}
-        className="w-full h-24 flex items-center justify-center relative perspective-[700px] overflow-hidden"
+        ref={setStage}
+        className="w-full flex-1 min-h-0 flex items-center justify-center relative overflow-hidden"
+        style={{ perspective: `${700 * scale}px` }}
       >
         {tracks.map((track, idx) => {
           const offset = idx - selectedIndex;
@@ -64,9 +75,9 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
           if (Math.abs(offset) > 4) return null;
 
           const isCenter = offset === 0;
-          const translateX = offset * 70; // Spacing in pixels
+          const translateX = offset * 70 * scale; // Spacing in pixels
           const rotateY = isCenter ? 0 : offset < 0 ? 38 : -38;
-          const translateZ = isCenter ? 30 : -Math.abs(offset) * 35;
+          const translateZ = (isCenter ? 30 : -Math.abs(offset) * 35) * scale;
           const zIndex = 20 - Math.abs(offset);
           const opacity = isCenter ? 1 : Math.max(0.35, 1 - Math.abs(offset) * 0.2);
 
@@ -86,7 +97,8 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
             >
               {/* Cover Art Card */}
               <div 
-                className={`w-20 h-20 rounded-sm overflow-hidden relative shadow-2xl transition-all ${
+                style={{ width: size, height: size }}
+                className={`rounded-md overflow-hidden relative shadow-2xl transition-shadow ${
                   isCenter 
                     ? 'ring-2 ring-cyan-400 shadow-[0_0_20px_rgba(6,182,212,0.4)]' 
                     : 'border border-slate-700/80'
@@ -111,7 +123,8 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
 
               {/* CoverFlow Glossy Reflection Underneath */}
               <div 
-                className="w-20 h-7 overflow-hidden mt-0.5 opacity-25 pointer-events-none transform -scale-y-100 blur-[0.6px]"
+                style={{ width: size, height: size * 0.35 }}
+                className="overflow-hidden mt-0.5 opacity-25 pointer-events-none transform -scale-y-100 blur-[0.6px]"
               >
                 <img
                   src={coverUrl}
@@ -145,18 +158,18 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
 
       {/* Active Track Banner & Quick Load Action Buttons */}
       {activeTrack && (
-        <div className="w-full px-4 py-0.5 flex items-center justify-between font-mono text-xs bg-slate-950/60 border-t border-slate-800/60 z-20">
-          <div className="flex items-center gap-2 truncate">
-            <span className="text-white font-bold truncate max-w-[200px] sm:max-w-[320px]">
+        <div className="w-full shrink-0 px-3 py-1.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 font-mono text-xs bg-slate-950/60 border-t border-slate-800/60 z-20">
+          <div className="w-full min-w-0 flex items-center justify-center gap-2">
+            <span className="text-white font-bold text-sm truncate min-w-0">
               {activeTrack.title}
             </span>
-            <span className="text-slate-400 truncate max-w-[140px] sm:max-w-[200px]">
+            <span className="text-slate-400 truncate min-w-0">
               {activeTrack.artist}
             </span>
-            <span className="text-cyan-400 font-bold text-[11px] bg-cyan-950/60 px-1.5 py-0.2 rounded border border-cyan-500/30">
+            <span className="text-cyan-400 font-bold text-[11px] shrink-0 whitespace-nowrap bg-cyan-950/60 px-1.5 py-0.2 rounded border border-cyan-500/30">
               {activeTrack.bpm} BPM
             </span>
-            <span className="text-amber-400 font-bold text-[11px] bg-amber-950/60 px-1.5 py-0.2 rounded border border-amber-500/30">
+            <span className="text-amber-400 font-bold text-[11px] shrink-0 whitespace-nowrap bg-amber-950/60 px-1.5 py-0.2 rounded border border-amber-500/30">
               {activeTrack.camelotKey}
             </span>
           </div>
