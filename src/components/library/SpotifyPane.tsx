@@ -240,7 +240,7 @@ export function SpotifyPane({ tracks, crates, queue, onAddToAutomix, onMakeCrate
             <input id="spotify-client" className="lib-item-name" placeholder="Client ID" value={clientId} onChange={(e) => setId(e.target.value)} />
             <button type="submit" className="lib-key lib-key--go" disabled={!clientId.trim() || !!busy || !sp.canSignIn()}>{busy || (old ? 'Reconnect' : 'Connect')}</button>
           </form>
-          {!sp.canSignIn() && <p>Connecting works in the LazyDJ desktop window. Close LazyDJ fully and open it again if you have just updated.</p>}
+          {!sp.canSignIn() && <p>Connecting works in the LazzyDJ desktop window. Close LazzyDJ fully and open it again if you have just updated.</p>}
           {message && <p className="fx-error">{message}</p>}
         </div>
       ) : (

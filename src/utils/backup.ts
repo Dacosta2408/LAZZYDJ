@@ -7,7 +7,7 @@ const songKey = (s: { title: string; artist: string; duration: number }) =>
 
 export function makeBackup(playlists: Playlist[], tracks: Track[]) {
   return {
-    app: 'LazyDJ',
+    app: 'LazzyDJ',
     version: 3,
     exportedAt: new Date().toISOString(),
     crates: playlists
@@ -36,7 +36,7 @@ export type Backup = ReturnType<typeof makeBackup>;
 
 /** Puts a backup back onto the songs that are in the library now */
 export function readBackup(backup: Backup, playlists: Playlist[], tracks: Track[]) {
-  if (!Array.isArray(backup?.crates) || !Array.isArray(backup?.songs)) throw new Error('Not a LazyDJ backup');
+  if (!Array.isArray(backup?.crates) || !Array.isArray(backup?.songs)) throw new Error('Not a LazzyDJ backup');
   const byKey = new Map(tracks.map((t) => [songKey(t), t]));
   const changed: Track[] = [];
   let found = 0;

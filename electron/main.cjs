@@ -11,7 +11,7 @@ function createWindow() {
     height: 900,
     backgroundColor: '#0a0a0a',
     autoHideMenuBar: true,
-    title: 'LazyDJ',
+    title: 'LazzyDJ',
     icon: path.join(__dirname, 'icon.ico'),
     frame: false, // the app's own top bar has the window buttons
     webPreferences: {
@@ -58,7 +58,7 @@ ipcMain.handle('spotify:login', (event, url) => {
       const answer = new URL(req.url, 'http://127.0.0.1');
       if (answer.pathname !== '/callback') { res.writeHead(404); res.end(); return; }
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', Connection: 'close' });
-      res.end('<p>You can close this tab and go back to LazyDJ.</p>');
+      res.end('<p>You can close this tab and go back to LazzyDJ.</p>');
       const code = answer.searchParams.get('code');
       finish(code ? { code, state: answer.searchParams.get('state') } : { error: 'Spotify sign-in was cancelled.' });
     });
@@ -69,14 +69,14 @@ ipcMain.handle('spotify:login', (event, url) => {
       resolve(result);
     };
     waiting = (error) => finish({ error });
-    server.on('error', () => finish({ error: 'LazyDJ could not listen for the Spotify answer. Close other copies and try again.' }));
+    server.on('error', () => finish({ error: 'LazzyDJ could not listen for the Spotify answer. Close other copies and try again.' }));
     server.listen(43821, '127.0.0.1', () => shell.openExternal(url));
     timer = setTimeout(() => finish({ error: 'Sign-in took too long. Try again.' }), 180000);
   });
 });
 
-// Windows uses this to show the LazyDJ icon on the taskbar
-app.setAppUserModelId('com.lazydj.app');
+// Windows uses this to show the LazzyDJ icon on the taskbar
+app.setAppUserModelId('com.lazzydj.app');
 
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(allowed.includes(perm)));

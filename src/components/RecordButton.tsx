@@ -30,7 +30,7 @@ export const RecordButton: React.FC = () => {
     const two = (n: number) => String(n).padStart(2, '0');
     const link = document.createElement('a');
     link.href = URL.createObjectURL(result.blob);
-    link.download = `LazyDJ-mix-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}.${result.extension}`;
+    link.download = `LazzyDJ-mix-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}.${result.extension}`;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(link.href), 60000);
   };

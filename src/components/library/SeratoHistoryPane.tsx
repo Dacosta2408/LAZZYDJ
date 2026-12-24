@@ -25,7 +25,7 @@ export const SeratoHistoryPane: React.FC<SeratoHistoryPaneProps> = ({
   const handleExportSetlist = () => {
     if (historyItems.length === 0) return;
     const textLines = [
-      `# LazyDJ Set History`,
+      `# LazzyDJ Set History`,
       `# Date: ${new Date().toLocaleDateString()}`,
       `# Total Tracks Played: ${historyItems.length}`,
       '',
@@ -38,7 +38,7 @@ export const SeratoHistoryPane: React.FC<SeratoHistoryPaneProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `LazyDJ_Set_History_${new Date().toISOString().slice(0, 10)}.txt`;
+    a.download = `LazzyDJ_Set_History_${new Date().toISOString().slice(0, 10)}.txt`;
     a.click();
     URL.revokeObjectURL(url);
   };

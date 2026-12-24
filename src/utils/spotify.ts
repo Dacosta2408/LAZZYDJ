@@ -244,7 +244,7 @@ export async function makePlaylist(name: string, mine: { title: string; artist: 
     onProgress(i + 1);
   }
   if (!uris.length) throw new Error('None of these songs were found on Spotify, so no playlist was made.');
-  const list = await api('/me/playlists', 'POST', { name, public: false, description: 'Made with LazyDJ' });
+  const list = await api('/me/playlists', 'POST', { name, public: false, description: 'Made with LazzyDJ' });
   for (let i = 0; i < uris.length; i += 100) await api(`/playlists/${list.id}/items`, 'POST', { uris: uris.slice(i, i + 100) });
   return uris.length;
 }

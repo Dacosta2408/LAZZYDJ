@@ -90,8 +90,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   const closeApp = () => {
     const playing = (['A', 'B', 'C', 'D'] as const).some((id) => audioEngine.getDeck(id)?.isPlaying);
     if (audioEngine.isRecording()) {
-      if (!window.confirm('A recording is running and will be lost. Close LazyDJ?')) return;
-    } else if (playing && getSettings().askBeforeClose && !window.confirm('Music is still playing. Close LazyDJ?')) return;
+      if (!window.confirm('A recording is running and will be lost. Close LazzyDJ?')) return;
+    } else if (playing && getSettings().askBeforeClose && !window.confirm('Music is still playing. Close LazzyDJ?')) return;
     desktop?.close();
   };
 
@@ -109,10 +109,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         <div 
           id="lazzy-dj-brand"
           className="px-2.5 py-1 rounded bg-slate-950/90 text-white font-extrabold tracking-wider text-[12px] flex items-center gap-1.5 shadow-[0_0_12px_rgba(6,182,212,0.3)] border border-cyan-500/40"
-          title="LazyDJ"
+          title="LazzyDJ"
         >
           <img src="./icon.png" alt="" className="w-5 h-5 -my-1" />
-          <span className="font-sans font-black tracking-tight text-white">LAZY</span>
+          <span className="font-sans font-black tracking-tight text-white">LAZZY</span>
           <span className="font-sans font-black tracking-tight text-cyan-400">DJ</span>
           <span className="text-[8px] font-bold px-1 py-0.2 rounded bg-cyan-950 text-cyan-300 border border-cyan-800 ml-0.5">PRO</span>
         </div>

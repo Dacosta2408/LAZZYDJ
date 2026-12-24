@@ -905,7 +905,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `LazyDJ_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `LazzyDJ_Backup_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   }, [shownPlaylists, tracks]);
@@ -924,7 +924,7 @@ export default function App() {
       );
     } catch (err) {
       console.error('Could not read the backup:', err);
-      setLibraryNotice('That file is not a LazyDJ backup.');
+      setLibraryNotice('That file is not a LazzyDJ backup.');
     }
   }, [playlists, tracks, handleUpdateTrack]);
 

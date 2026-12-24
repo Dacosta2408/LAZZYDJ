@@ -38,12 +38,12 @@
     "vite": "^6.2.3",
     "wait-on": "^9.5.1"
   },
-  "description": "LazyDJ - DJ software with automix and MIDI controller support",
-  "author": "LazyDJ",
+  "description": "LazzyDJ - DJ software with automix and MIDI controller support",
+  "author": "LazzyDJ",
   "main": "electron/main.cjs",
   "build": {
-    "appId": "com.lazydj.app",
-    "productName": "LazyDJ",
+    "appId": "com.lazzydj.app",
+    "productName": "LazzyDJ",
     "directories": {
       "output": "release"
     },
