@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ChevronDown, ChevronUp, Database } from 'lucide-react';
 
-const STORAGE_KEY = 'lazzydj.workspace.deckHeight';
+const STORAGE_KEY = 'lazzydj.workspace.deckHeight.v3';
 export const MIN_DECK_HEIGHT = 180;
 export const MIN_LIBRARY_HEIGHT = 160;
 export const SPLITTER_HEIGHT = 8;
-export const DEFAULT_DECK_RATIO = 0.48;
+export const DEFAULT_DECK_RATIO = 0.43;
 
 function getStoredDeckHeight(): number | null {
   if (typeof window === 'undefined') return null;
@@ -73,6 +73,8 @@ export function useWorkspaceSplitter(options: UseWorkspaceSplitterOptions = {}) 
     const container = containerRef.current;
 
     const updateLimits = () => {
+      // Small windows scroll the whole page, so there is nothing to size
+      if (!window.matchMedia('(min-width: 900px) and (min-height: 560px)').matches) return;
       const h = getContainerHeight(container);
       if (h <= 0) return;
 
@@ -83,14 +85,9 @@ export function useWorkspaceSplitter(options: UseWorkspaceSplitterOptions = {}) 
       setDeckHeight((current) => {
         if (current === null) {
           const initial = Math.round(h * defaultRatio);
-          const clamped = Math.max(safeMinDeck, Math.min(initial, maxH));
-          setStoredDeckHeight(clamped);
-          return clamped;
+          return Math.max(safeMinDeck, Math.min(initial, maxH));
         }
         const clamped = Math.max(safeMinDeck, Math.min(current, maxH));
-        if (clamped !== current) {
-          setStoredDeckHeight(clamped);
-        }
         return clamped;
       });
     };
@@ -173,7 +170,7 @@ export const WorkspaceResizeHandle: React.FC<WorkspaceResizeHandleProps> = ({
       title={
         isLibraryMaximized
           ? 'Library maximized. Click to restore decks'
-          : 'Drag up/down to adjust Decks/Library ratio or use scroll buttons'
+          : 'Drag up or down to resize the decks and library'
       }
     >
       {/* Left: Section Label & Track Count */}
@@ -224,19 +221,19 @@ export const WorkspaceResizeHandle: React.FC<WorkspaceResizeHandleProps> = ({
               type="button"
               onClick={onScrollToDecks}
               className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 flex items-center gap-1 transition-colors cursor-pointer"
-              title="Scroll up to Decks & Mixer"
+              title="Make the decks and mixer bigger"
             >
               <ChevronUp className="w-3 h-3 text-cyan-400" />
-              <span>Decks ↑</span>
+              <span>BIG DECKS</span>
             </button>
             <button
               type="button"
               onClick={onScrollToLibrary}
               className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 flex items-center gap-1 transition-colors cursor-pointer"
-              title="Scroll down to Library Table"
+              title="Make the song library bigger"
             >
               <ChevronDown className="w-3 h-3 text-cyan-400" />
-              <span>Library ↓</span>
+              <span>BIG LIBRARY</span>
             </button>
           </>
         )}

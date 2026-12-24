@@ -80,34 +80,6 @@ export const SeratoWaveformPreview: React.FC<SeratoWaveformPreviewProps> = ({
       ctx.fillRect(x, y, Math.max(1, barWidth - 0.5), barHeight);
     }
 
-    // Cue point markers (Serato hot cues)
-    // Cue 1 at 0%, Cue 2 at ~25%, Cue 3 at ~50%
-    const cuePoints = [
-      { pos: 0, color: '#06b6d4', label: '1' },
-      { pos: 0.25, color: '#10b981', label: '2' },
-      { pos: 0.5, color: '#f59e0b', label: '3' },
-    ];
-
-    cuePoints.forEach((cue) => {
-      const cueX = cue.pos * width;
-      ctx.fillStyle = cue.color;
-      // Inverted triangle marker
-      ctx.beginPath();
-      ctx.moveTo(cueX - 3, 0);
-      ctx.lineTo(cueX + 3, 0);
-      ctx.lineTo(cueX, 4);
-      ctx.closePath();
-      ctx.fill();
-
-      // Thin vertical guide line
-      ctx.strokeStyle = `${cue.color}66`;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(cueX, 4);
-      ctx.lineTo(cueX, height);
-      ctx.stroke();
-    });
-
     // Preview playhead if active
     if (isPlayingPreview && previewOffset > 0) {
       const playheadX = previewOffset * width;

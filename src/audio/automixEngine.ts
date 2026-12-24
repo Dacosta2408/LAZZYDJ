@@ -15,6 +15,7 @@
 
 import { Track } from '../types';
 import { audioEngine } from './audioEngine';
+import { canLoadAudio } from './audioCache';
 import {
   scoreGenreCompatibility,
   checkMashupSafety,
@@ -600,7 +601,7 @@ export class AutomixEngine {
       this.shuffleQueue();
     }
     let next = this.playlistQueue.shift();
-    while (next && !next.audioBuffer && typeof window !== 'undefined') {
+    while (next && !canLoadAudio(next) && typeof window !== 'undefined') {
       this.emit('error', { code: 'LOAD_FAILURE', message: `Skipped "${next.title}": no audio loaded.` });
       next = this.playlistQueue.shift();
     }

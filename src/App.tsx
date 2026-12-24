@@ -2,6 +2,10 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { AlertTriangle, X, Radio, Layers, Volume2, Square, Disc3 } from 'lucide-react';
 import { DeckState, Track, Playlist, AutoMixConfig, AudioEngineStats, WorkspaceMode } from './types';
 import { audioEngine } from './audio/audioEngine';
+import { fileSignature, loadStoredTracks, saveStoredTrack, updateStoredTrack, removeStoredTrack } from './utils/libraryStore';
+import { canLoadAudio, ensureAudio, forgetAudio, holdAudio, markStored } from './audio/audioCache';
+import { ImportItem, TRACK_DRAG_TYPE, isAudioFile, itemsFromDrop, toImportItems } from './utils/importFiles';
+import { FitPane } from './components/FitPane';
 import { getInitialDemoTracks } from './audio/synthesizer';
 import { TitleBar } from './components/TitleBar';
 import { WaveformDisplay } from './components/WaveformDisplay';
@@ -115,6 +119,12 @@ export default function App() {
   // Workspace Mode (2 Deck, 4 Deck, Automix)
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('two-deck');
   const [automixNotice, setAutomixNotice] = useState<string | null>(null);
+  const [libraryNotice, setLibraryNotice] = useState<string | null>(null);
+  const knownFilesRef = useRef(new Map<string, Track>());
+  const restoreRef = useRef<Promise<void> | null>(null);
+  const [libraryReady, setLibraryReady] = useState(false);
+  const deckRequestRef = useRef<Record<string, number>>({});
+  const [droppedLoad, setDroppedLoad] = useState<{ deckId: 'A' | 'B' | 'C' | 'D'; track: Track; n: number } | null>(null);
   const [isMidiModalOpen, setIsMidiModalOpen] = useState(false);
 
   // Master Stereo Output VU & Clipping Meter
@@ -534,16 +544,26 @@ export default function App() {
     if (engine.isRunning()) return true;
     const playlist = playlists.find((p) => p.id === activePlaylistId) || playlists[0];
     const candidates = (playlist?.tracks?.length ? playlist.tracks : tracks)
-      .filter((t) => t && t.audioBuffer && t.bpm > 0 && t.duration > 0);
+      .filter((t) => t && canLoadAudio(t) && t.bpm > 0 && t.duration > 0);
     if (candidates.length < 2) {
       setAutomixNotice('Add at least 2 analyzed tracks to the playlist to start Automix.');
       return false;
     }
     setAutomixNotice(null);
     const playing = deckA.isPlaying ? deckA.track : deckB.isPlaying ? deckB.track : null;
-    engine.setQueue(generateSmartRandomQueue(candidates, playing).filter((t) => t.id !== playing?.id));
-    automixHook.startAutomix();
-    return engine.isRunning();
+    const queue = generateSmartRandomQueue(candidates, playing).filter((t) => t.id !== playing?.id);
+    engine.setQueue(queue);
+    const begin = () => {
+      automixHook.startAutomix();
+      return engine.isRunning();
+    };
+    const first = queue.slice(0, 2);
+    if (first.every((t) => t.audioBuffer)) return begin();
+    // Read the first songs from disk before playback starts
+    Promise.all(first.map((t) => ensureAudio(t, audioEngine.getContext())))
+      .then(begin)
+      .catch(() => setAutomixNotice('A song in this playlist could not be opened.'));
+    return true;
   }, [playlists, activePlaylistId, tracks, deckA.isPlaying, deckA.track, deckB.isPlaying, deckB.track, automixHook]);
 
   const handleTriggerAutomix = useCallback(() => {
@@ -597,7 +617,7 @@ export default function App() {
   }, [automix.transitionStyle, automixHook]);
 
   // Library & File System Operations
-  const handleLoadTrackToDeck = useCallback((deckId: 'A' | 'B' | 'C' | 'D', track: Track) => {
+  const commitToDeck = useCallback((deckId: 'A' | 'B' | 'C' | 'D', track: Track) => {
     audioEngine.loadTrack(deckId, track);
     setDeckState(deckId, (d) => ({
       ...d,
@@ -613,29 +633,190 @@ export default function App() {
     }));
   }, [setDeckState]);
 
-  const handleAddTracksFromFiles = useCallback(async (fileList: FileList | File[]) => {
-    const files = Array.from(fileList);
-    const loadedTracks: Track[] = [];
+  const handleLoadTrackToDeck = useCallback((deckId: 'A' | 'B' | 'C' | 'D', track: Track) => {
+    const request = (deckRequestRef.current[deckId] ?? 0) + 1;
+    deckRequestRef.current[deckId] = request;
+    if (track.audioBuffer) return commitToDeck(deckId, track);
+    ensureAudio(track, audioEngine.getContext())
+      .then(() => { if (deckRequestRef.current[deckId] === request) commitToDeck(deckId, track); })
+      .catch(() => setLibraryNotice(`Could not open "${track.title}".`));
+  }, [commitToDeck]);
 
-    for (const file of files) {
+  const addToLibrary = useCallback((added: Track[]) => {
+    setTracks((prev) => [...added, ...prev]);
+    setPlaylists((prev) =>
+      prev.map((pl) =>
+        pl.id === 'pl-local' || pl.id === 'pl-all'
+          ? { ...pl, tracks: [...added, ...pl.tracks] }
+          : pl
+      )
+    );
+  }, []);
+
+  // Bring back saved songs and crates. Audio is read later, when a song is used.
+  useEffect(() => {
+    if (restoreRef.current) return;
+    restoreRef.current = (async () => {
       try {
-        const decoded = await audioEngine.decodeLocalFile(file);
-        loadedTracks.push(decoded);
+        const restored = (await loadStoredTracks()).map((saved) => {
+          const track: Track = { ...saved.track };
+          knownFilesRef.current.set(saved.sig, track);
+          markStored(saved.id);
+          return track;
+        });
+        addToLibrary(restored);
+        const crates: Array<{ id: string; name: string; color?: string; iconType?: Playlist['iconType']; trackIds: string[] }> =
+          JSON.parse(localStorage.getItem('lazzydj.crates') || '[]');
+        setPlaylists((prev) => {
+          const all = prev.find((p) => p.id === 'pl-all')?.tracks ?? [];
+          const byId = new Map(all.map((t) => [t.id, t]));
+          return [
+            ...prev.filter((p) => !crates.some((c) => c.id === p.id)),
+            ...crates.map(({ trackIds, ...crate }) => ({
+              ...crate,
+              isCustom: true,
+              tracks: trackIds.map((id) => byId.get(id)).filter((t): t is Track => !!t),
+            })),
+          ];
+        });
+        setLibraryReady(true);
       } catch (err) {
-        console.error('Error decoding audio file:', file.name, err);
+        console.error('Could not open the saved library:', err);
+        setLibraryNotice('Your saved songs could not be opened.');
       }
+    })();
+  }, [addToLibrary]);
+
+  // Remember crates and the songs in them
+  useEffect(() => {
+    if (!libraryReady) return;
+    const crates = playlists
+      .filter((p) => p.isCustom)
+      .map(({ id, name, color, iconType, tracks: songs }) => ({ id, name, color, iconType, trackIds: songs.map((t) => t.id) }));
+    localStorage.setItem('lazzydj.crates', JSON.stringify(crates));
+  }, [playlists, libraryReady]);
+
+  const addToCrate = useCallback((match: { id?: string; name?: string }, track: Track) => {
+    setPlaylists((prev) => {
+      const current = prev.find((p) => p.id === 'pl-all')?.tracks.find((t) => t.id === track.id) ?? track;
+      const crate = prev.find((p) => p.isCustom && (match.id ? p.id === match.id : p.name === match.name));
+      if (!crate) {
+        if (!match.name) return prev;
+        const id = `pl-custom-folder-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        return [...prev, { id, name: match.name, tracks: [current], isCustom: true, iconType: 'crate' as const, color: '#06b6d4' }];
+      }
+      if (crate.tracks.some((t) => t.id === track.id)) return prev;
+      return prev.map((p) => (p === crate ? { ...p, tracks: [...p.tracks, current] } : p));
+    });
+  }, []);
+
+  const handleAddTracksFromFiles = useCallback(async (input: FileList | File[] | ImportItem[]): Promise<Track[]> => {
+    // Folders also contain artwork and text files, so keep audio only
+    const items = toImportItems(input).filter((i) => isAudioFile(i.file));
+    const failed: string[] = [];
+    const notSaved: string[] = [];
+    const result: Track[] = [];
+    let duplicates = 0;
+    setLibraryNotice(items.length ? null : 'No audio files found in that selection.');
+    await restoreRef.current;
+    navigator.storage?.persist?.();
+
+    for (const [index, { file, folder }] of items.entries()) {
+      if (items.length > 3) setLibraryNotice(`Adding song ${index + 1} of ${items.length}...`);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const sig = fileSignature(file);
+      let track = knownFilesRef.current.get(sig);
+      if (track) {
+        duplicates++;
+      } else {
+        try {
+          track = await audioEngine.decodeLocalFile(file);
+        } catch (err) {
+          console.error('Error decoding audio file:', file.name, err);
+          failed.push(file.name);
+          continue;
+        }
+        knownFilesRef.current.set(sig, track);
+        addToLibrary([track]);
+        try {
+          await saveStoredTrack(track, file);
+          markStored(track.id);
+          holdAudio(track);
+          audioEngine.releaseUnusedAudio();
+        } catch (err) {
+          console.error('Error saving audio file:', file.name, err);
+          notSaved.push(file.name);
+        }
+      }
+      result.push(track);
+      if (folder) addToCrate({ name: folder }, track);
     }
 
-    if (loadedTracks.length > 0) {
-      setTracks((prev) => [...loadedTracks, ...prev]);
-      setPlaylists((prev) =>
-        prev.map((pl) =>
-          pl.id === 'pl-local' || pl.id === 'pl-all'
-            ? { ...pl, tracks: [...loadedTracks, ...pl.tracks] }
-            : pl
-        )
-      );
+    const messages = [
+      failed.length ? `Could not load: ${failed.join(', ')}.` : '',
+      notSaved.length ? `Added but not saved for next time: ${notSaved.join(', ')}.` : '',
+      duplicates ? `${duplicates} already in your library.` : '',
+    ].filter(Boolean);
+    if (items.length) setLibraryNotice(messages.join(' ') || null);
+    return result;
+  }, [addToLibrary, addToCrate]);
+
+  const handleRemoveTrack = useCallback(async (track: Track) => {
+    if (!window.confirm(`Remove "${track.title}" from your library? The original file is not deleted.`)) return;
+    try {
+      await removeStoredTrack(track.id);
+    } catch (err) {
+      console.error('Could not remove the saved song:', err);
+      setLibraryNotice('That song could not be removed.');
+      return;
     }
+    for (const [sig, known] of knownFilesRef.current) if (known.id === track.id) knownFilesRef.current.delete(sig);
+    forgetAudio(track.id);
+    automixHook.engine.removeFromQueue(track.id);
+    setTracks((prev) => prev.filter((t) => t.id !== track.id));
+    setPlaylists((prev) => prev.map((pl) => ({ ...pl, tracks: pl.tracks.filter((t) => t.id !== track.id) })));
+  }, [automixHook.engine]);
+
+  // Drag a song from the library (or from Windows) onto a deck
+  const handleDeckDragOver = (e: React.DragEvent) => {
+    const types = e.dataTransfer.types;
+    if (!types.includes(TRACK_DRAG_TYPE) && !types.includes('Files')) return;
+    const deck = (e.target as HTMLElement).closest('[data-deck]');
+    document.querySelectorAll('[data-drop]').forEach((el) => el !== deck && el.removeAttribute('data-drop'));
+    if (!deck) return;
+    e.preventDefault();
+    deck.setAttribute('data-drop', '');
+  };
+
+  const handleDeckDragLeave = (e: React.DragEvent) => {
+    const deck = (e.target as HTMLElement).closest('[data-deck]');
+    if (deck && !deck.contains(e.relatedTarget as Node)) deck.removeAttribute('data-drop');
+  };
+
+  const handleDeckDrop = async (e: React.DragEvent) => {
+    const deck = (e.target as HTMLElement).closest('[data-deck]');
+    if (!deck) return;
+    e.preventDefault();
+    deck.removeAttribute('data-drop');
+    const deckId = deck.getAttribute('data-deck') as 'A' | 'B' | 'C' | 'D';
+    const id = e.dataTransfer.getData(TRACK_DRAG_TYPE);
+    const track = id
+      ? tracks.find((t) => t.id === id)
+      : (await handleAddTracksFromFiles(await itemsFromDrop(e.dataTransfer)))[0];
+    if (!track) return;
+    handleLoadTrackToDeck(deckId, track);
+    setDroppedLoad((prev) => ({ deckId, track, n: (prev?.n ?? 0) + 1 }));
+  };
+
+  // A file dropped outside a drop area must not make the app open it
+  useEffect(() => {
+    const block = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); };
+    window.addEventListener('dragover', block);
+    window.addEventListener('drop', block);
+    return () => {
+      window.removeEventListener('dragover', block);
+      window.removeEventListener('drop', block);
+    };
   }, []);
 
   const handleCreatePlaylist = useCallback((name: string, isSmart?: boolean) => {
@@ -657,6 +838,8 @@ export default function App() {
   }, []);
 
   const handleUpdateTrack = useCallback((updatedTrack: Track) => {
+    holdAudio(updatedTrack);
+    updateStoredTrack(updatedTrack).catch((err) => console.error('Could not save track changes:', err));
     setTracks((prev) => prev.map((t) => (t.id === updatedTrack.id ? updatedTrack : t)));
     setPlaylists((prev) =>
       prev.map((pl) => ({
@@ -709,7 +892,7 @@ export default function App() {
   }, []);
 
   // MiniController Floating HUD state
-  const [showMiniController, setShowMiniController] = useState(true);
+  const [showMiniController, setShowMiniController] = useState(false);
 
   // Map Automix transition style to MiniTransitionMode
   const miniTransitionMode: MiniTransitionMode = useMemo(() => {
@@ -847,7 +1030,7 @@ export default function App() {
     isDragging: isSplitterDragging,
     setIsDragging: setIsSplitterDragging,
     updateDeckHeight,
-  } = useWorkspaceSplitter();
+  } = useWorkspaceSplitter({ minLibraryHeight: 300, splitterHeight: 40 });
 
   const handleSplitterPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -955,6 +1138,24 @@ export default function App() {
           </div>
         )}
 
+        {libraryNotice && (
+          <div
+            id="library-inline-notice"
+            className="bg-amber-950/90 border-b border-amber-500/70 px-4 py-2 text-xs font-mono text-amber-200 flex items-center justify-between gap-2 shadow-md shrink-0"
+            role="alert"
+          >
+            <span>{libraryNotice}</span>
+            <button
+              onClick={() => setLibraryNotice(null)}
+              className="text-amber-400 hover:text-amber-100 p-0.5 rounded cursor-pointer"
+              title="Dismiss notice"
+              aria-label="Dismiss notice"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* 2. Master Waveforms (Stacked Real-Time Dual Running Waveform Canvas, Collapsible) */}
         <WaveformDisplay
           deckA={deckA}
@@ -970,13 +1171,16 @@ export default function App() {
       {/* 2. REGION 2 & 3: BOUNDED RESIZABLE WORKSPACE SPLIT (Decks + Handle + Library) */}
       <div ref={splitContainerRef} className="app-workspace-split w-full flex flex-col">
         {/* DECK & MIXER PANE */}
-        <div
+        <FitPane
           id="deck-mixer-pane"
+          onDragOver={handleDeckDragOver}
+          onDragLeave={handleDeckDragLeave}
+          onDrop={handleDeckDrop}
           className="deck-mixer-pane w-full min-w-0 p-2 pb-1 flex flex-col shrink-0"
           style={
             isLibraryMaximized
               ? { height: 'auto', minHeight: 0 }
-              : { height: 'auto', minHeight: 'auto' }
+              : ({ '--deck-height': `${deckHeight ?? 360}px` } as React.CSSProperties)
           }
         >
         {isLibraryMaximized ? (
@@ -1269,7 +1473,7 @@ export default function App() {
             />
           </div>
         )}
-        </div>
+        </FitPane>
 
         {/* RESIZABLE VERTICAL WORKSPACE SPLITTER */}
         <WorkspaceResizeHandle
@@ -1282,14 +1486,8 @@ export default function App() {
           onKeyDown={handleSplitterKeyDown}
           onRestore={() => setIsLibraryMaximized(false)}
           trackCount={tracks.length}
-          onScrollToDecks={() => {
-            const el = document.getElementById('deck-mixer-pane') || document.querySelector('header');
-            el?.scrollIntoView({ behavior: 'smooth' });
-          }}
-          onScrollToLibrary={() => {
-            const el = document.getElementById('library-pane');
-            el?.scrollIntoView({ behavior: 'smooth' });
-          }}
+          onScrollToDecks={() => updateDeckHeight(maxDeckHeight)}
+          onScrollToLibrary={() => updateDeckHeight(minDeckHeight)}
         />
 
         {/* 3. REGION 3: LIBRARY PANE */}
@@ -1314,6 +1512,12 @@ export default function App() {
             onExportLibrary={handleExportLibrary}
             onImportLibrary={handleImportLibrary}
             onUpdateTrack={handleUpdateTrack}
+            onRemoveTrack={handleRemoveTrack}
+            onDropOnCrate={(playlistId, trackId) => {
+              const track = tracks.find((t) => t.id === trackId);
+              if (track) addToCrate({ id: playlistId }, track);
+            }}
+            droppedLoad={droppedLoad}
             automixState={miniAutomixState}
             onMiniPause={handleMiniPause}
             onMiniResume={handleMiniResume}

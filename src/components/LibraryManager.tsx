@@ -2,6 +2,7 @@ import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react'
 import { Track, Playlist } from '../types';
 import { evaluateHarmonicMix } from '../audio/analyzer';
 import { audioEngine } from '../audio/audioEngine';
+import { ImportItem, TRACK_DRAG_TYPE, itemsFromDrop } from '../utils/importFiles';
 import { SeratoCrateTree } from './library/SeratoCrateTree';
 import { SeratoPreparePane } from './library/SeratoPreparePane';
 import { SeratoHistoryPane, HistoryItem } from './library/SeratoHistoryPane';
@@ -53,7 +54,9 @@ export interface LibraryManagerProps {
   onCreatePlaylist: (name: string, isSmart?: boolean) => void;
   onDeletePlaylist: (id: string) => void;
   onLoadTrackToDeck: (deckId: 'A' | 'B' | 'C' | 'D', track: Track) => void;
-  onAddTracksFromFiles: (files: FileList | File[]) => Promise<void>;
+  onAddTracksFromFiles: (files: FileList | File[] | ImportItem[]) => Promise<unknown>;
+  onDropOnCrate?: (playlistId: string, trackId: string) => void;
+  droppedLoad?: { deckId: 'A' | 'B' | 'C' | 'D'; track: Track; n: number } | null;
   deckACamelotKey: string;
   deckBCamelotKey: string;
   deckATrackId?: string;
@@ -65,6 +68,7 @@ export interface LibraryManagerProps {
   onExportLibrary: () => void;
   onImportLibrary: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onUpdateTrack?: (updatedTrack: Track) => void;
+  onRemoveTrack?: (track: Track) => void;
   automixState?: MiniAutomixState;
   onMiniPause?: () => void;
   onMiniResume?: () => void;
@@ -131,6 +135,9 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   onMiniSkip,
   onMiniStop,
   onMiniTransitionModeChange,
+  onRemoveTrack,
+  onDropOnCrate,
+  droppedLoad,
   showAutomixControl,
   onToggleAutomixControl,
   isFourDeck = false,
@@ -152,6 +159,32 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
 
   // Left Crate Tree Toggle
   const [isCratesVisible, setIsCratesVisible] = useState<boolean>(true);
+
+  // Crates sidebar width: drag the handle, or double-click it to reset
+  const [cratesWidth, setCratesWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('lazzydj.cratesWidth'));
+    return saved >= 180 && saved <= 480 ? saved : 208;
+  });
+  const resizeCrates = (width: number) => {
+    const next = Math.round(Math.max(180, Math.min(480, width)));
+    setCratesWidth(next);
+    localStorage.setItem('lazzydj.cratesWidth', String(next));
+  };
+  const startCratesResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = cratesWidth;
+    const move = (ev: PointerEvent) => resizeCrates(startWidth + ev.clientX - startX);
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
 
   // Right Utility Panel: Single-panel active state (collapsible)
   const [activeUtilityPanel, setActiveUtilityPanel] = useState<UtilityPanelType>('none');
@@ -354,6 +387,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
 
   // Drag & Drop of audio files
   const handleDragOver = (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     setIsDraggingOver(true);
   };
@@ -363,11 +397,13 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   };
 
   const handleDrop = async (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     setIsDraggingOver(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      setIsLoadingFiles(true);
-      await onAddTracksFromFiles(e.dataTransfer.files);
+    setIsLoadingFiles(true);
+    try {
+      await onAddTracksFromFiles(await itemsFromDrop(e.dataTransfer));
+    } finally {
       setIsLoadingFiles(false);
     }
   };
@@ -375,7 +411,9 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       setIsLoadingFiles(true);
-      await onAddTracksFromFiles(e.target.files);
+      const files = Array.from(e.target.files);
+      e.target.value = ''; // lets the same folder be picked again
+      await onAddTracksFromFiles(files);
       setIsLoadingFiles(false);
     }
   };
@@ -427,6 +465,28 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
     }
   };
 
+  const handlePreviewFrom = (track: Track, offset: number) => {
+    audioEngine.playPreviewTrack(track, offset * track.duration);
+    setPreviewTrackId(track.id);
+    setPreviewOffset(offset);
+  };
+
+  // Move the preview marker along the waveform
+  useEffect(() => {
+    if (!previewTrackId) return;
+    const duration = tracks.find((t) => t.id === previewTrackId)?.duration || 1;
+    const timer = setInterval(() => {
+      setPreviewOffset((pos) => {
+        const next = pos + 0.25 / duration;
+        if (next < 1) return next;
+        audioEngine.stopPreviewTrack();
+        setPreviewTrackId(null);
+        return 0;
+      });
+    }, 250);
+    return () => clearInterval(timer);
+  }, [previewTrackId, tracks]);
+
   // Add to Serato Prepare
   const handleAddToPrepare = (track: Track) => {
     if (!prepareTracks.some((t) => t.id === track.id)) {
@@ -470,6 +530,15 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
 
     onLoadTrackToDeck(deckId, track);
   };
+
+  // Songs dragged onto a deck belong in the history too
+  useEffect(() => {
+    if (!droppedLoad) return;
+    const { track, deckId } = droppedLoad;
+    const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    setHistoryItems((prev) => [{ track, deck: deckId, timestamp }, ...prev]);
+    setPlayedTrackIds((prev) => new Set(prev).add(track.id));
+  }, [droppedLoad?.n]);
 
   // Rate track (1 to 5 stars)
   const handleRateTrack = (track: Track, rating: number) => {
@@ -560,7 +629,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
       {/* ========================================================================= */}
       {/* 1. TOP TOOLBAR & UTILITIES STRIP                                         */}
       {/* ========================================================================= */}
-      <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-1 border-b border-slate-800/90 pb-1 shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-1 border-b border-slate-800/90 pb-1 shrink-0">
         {/* Left: Crate Drawer Toggle + View Tabs + Drive Indicator */}
         <div className="flex items-center gap-1.5 flex-wrap">
           {/* Crate Tree Drawer Toggle Button */}
@@ -638,18 +707,10 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
             </button>
           </div>
 
-          {/* Hard Drive Direct Access Pill */}
-          <div className="hidden 2xl:flex items-center gap-1.5 px-2 py-1 bg-[#11141c] border border-slate-800 rounded text-[11px] text-slate-400">
-            <HardDrive className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="font-bold text-slate-300">C:\Music\DJ_Collection\</span>
-            <span className="text-[9px] text-emerald-400 bg-emerald-950/60 px-1 rounded border border-emerald-800/80">
-              DIRECT DISK
-            </span>
-          </div>
         </div>
 
         {/* Center: Search Field with Scope & Clear */}
-        <div className="flex items-center gap-1.5 flex-1 max-w-lg min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-[280px] max-w-xl">
           <div className="relative flex-1 min-w-[130px]">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
@@ -713,7 +774,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
         </div>
 
         {/* Right: Actions, Font Sizer, Utility Panel Selectors, Maximize */}
-        <div className="flex items-center gap-1.5 flex-wrap justify-end">
+        <div className="flex items-center gap-1.5 flex-wrap justify-end ml-auto">
           {/* Analyze Files */}
           <button
             id="btn-analyze-files"
@@ -922,13 +983,18 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
       <div className="library-main-content flex-1 grow flex flex-col md:flex-row gap-1.5 min-h-0 overflow-hidden">
         {/* Left: Serato Crate Tree Navigation (Collapsible) */}
         {isCratesVisible && (
-          <div className="w-full md:w-52 shrink-0 flex flex-col min-h-0 overflow-hidden">
+          <div
+            className="w-full md:w-[var(--crates-width)] shrink-0 flex flex-col min-h-0 overflow-hidden"
+            style={{ '--crates-width': `${cratesWidth}px` } as React.CSSProperties}
+          >
             <SeratoCrateTree
               playlists={playlists}
               activePlaylistId={activePlaylistId}
               onSelectPlaylist={onSelectPlaylist}
               onCreatePlaylist={onCreatePlaylist}
               onDeletePlaylist={onDeletePlaylist}
+              onAddFolder={() => folderInputRef.current?.click()}
+              onDropOnCrate={onDropOnCrate}
               totalTrackCount={tracks.length}
               prepareCount={prepareTracks.length}
               historyCount={historyItems.length}
@@ -942,59 +1008,54 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
           </div>
         )}
 
+        {isCratesVisible && (
+          <div
+            id="crates-resize-handle"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize folders and crates"
+            aria-valuenow={cratesWidth}
+            aria-valuemin={180}
+            aria-valuemax={480}
+            tabIndex={0}
+            title="Drag to widen folders and crates (double-click to reset)"
+            onPointerDown={startCratesResize}
+            onDoubleClick={() => resizeCrates(208)}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+              e.preventDefault();
+              e.stopPropagation();
+              resizeCrates(cratesWidth + (e.key === 'ArrowRight' ? 20 : -20));
+            }}
+            className="hidden md:block w-1.5 -mx-0.5 shrink-0 self-stretch rounded cursor-col-resize touch-none bg-slate-800 hover:bg-cyan-500 focus-visible:bg-cyan-500"
+          />
+        )}
+
         {/* Center / Primary View */}
         {activeView === 'files' ? (
-          /* Hard Drive File Explorer View */
-          <div className="flex-1 flex flex-col bg-[#0b0e14] rounded-md border border-slate-800/80 p-4 font-mono text-xs overflow-y-auto min-h-0">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4 shrink-0">
-              <div className="flex items-center gap-2">
-                <HardDrive className="w-5 h-5 text-sky-400" />
-                <span className="font-bold text-slate-200 text-sm">HARD DRIVE AUDIO DIRECTORIES</span>
-              </div>
+          /* Add music from any drive */
+          <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center bg-[#0b0e14] rounded-md border-2 border-dashed border-slate-700 p-4 font-mono text-xs overflow-y-auto min-h-0">
+            <HardDrive className="w-8 h-8 text-cyan-400 shrink-0" />
+            <span className="text-sm font-bold text-slate-200">Add music from this computer or another drive</span>
+            <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 onClick={() => folderInputRef.current?.click()}
-                className="px-3 py-1 bg-sky-600 hover:bg-sky-500 text-slate-950 font-bold rounded flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold rounded flex items-center gap-1.5 cursor-pointer"
               >
-                <FolderOpen className="w-3.5 h-3.5" />
-                <span>Select Folder from Drive</span>
+                <FolderOpen className="w-4 h-4" />
+                <span>Choose a folder</span>
+              </button>
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 font-bold rounded flex items-center gap-1.5 cursor-pointer"
+              >
+                <Upload className="w-4 h-4" />
+                <span>Choose songs</span>
               </button>
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6 shrink-0">
-              {[
-                { name: 'C:\\Music\\DJ_Collection\\', count: tracks.length, desc: 'Primary audio library' },
-                { name: 'C:\\Users\\DJ\\Downloads\\Trax\\', count: 14, desc: 'Recent downloads & pool' },
-                { name: 'D:\\Live_Gigs\\2026_PeakTime\\', count: 28, desc: 'External USB drive' },
-              ].map((dir, idx) => (
-                <div
-                  key={idx}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="p-3 bg-slate-900/80 hover:bg-slate-800/80 border border-slate-800 hover:border-cyan-500/50 rounded cursor-pointer transition-all group"
-                >
-                  <div className="flex items-center gap-2 mb-1">
-                    <Folder className="w-4 h-4 text-amber-400 group-hover:text-cyan-400" />
-                    <span className="font-bold text-slate-200 truncate">{dir.name}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-500">
-                    <span>{dir.desc}</span>
-                    <span className="text-cyan-400 font-bold">{dir.count} items</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              className="p-8 border-2 border-dashed border-slate-700 hover:border-cyan-400 rounded-lg flex flex-col items-center justify-center text-center cursor-pointer transition-colors bg-slate-950/40"
-            >
-              <Upload className="w-8 h-8 text-cyan-400 mb-2" />
-              <span className="text-sm font-bold text-slate-200 mb-1">
-                Drop Audio Files Here or Click to Browse Hard Drive
-              </span>
-              <span className="text-slate-500 text-[11px] max-w-md">
-                Reads MP3, WAV, FLAC, AAC, OGG, and M4A. Audio buffers are decoded instantly and analyzed for exact BPM, Beatgrids, and Camelot Harmonic Key tags.
-              </span>
-            </div>
+            <span className="text-slate-400 max-w-md">
+              You can also drag folders from File Explorer onto the library. Each folder becomes a crate.
+            </span>
           </div>
         ) : (
           /* Main Serato DJ Table Grid */
@@ -1048,7 +1109,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
               </div>
 
               {/* Key / Camelot */}
-              <div className="w-16 shrink-0 text-center">
+              <div className="w-36 shrink-0 text-center">
                 <button
                   onClick={() => handleSort('key')}
                   className="hover:text-cyan-300 flex items-center justify-center gap-0.5 w-full cursor-pointer"
@@ -1059,7 +1120,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
               </div>
 
               {/* Genre (Hidden on small screens) */}
-              <div className="w-20 shrink-0 text-left hidden sm:block">
+              <div className="w-20 shrink-0 text-left hidden xl:block">
                 <button
                   onClick={() => handleSort('genre')}
                   className="hover:text-cyan-300 flex items-center gap-0.5 cursor-pointer"
@@ -1070,7 +1131,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
               </div>
 
               {/* Energy Level (Hidden on md and below) */}
-              <div className="w-12 shrink-0 text-center hidden md:block" title="Energy Level">
+              <div className="w-12 shrink-0 text-center hidden 2xl:block" title="Energy Level">
                 <span>ENRG</span>
               </div>
 
@@ -1086,7 +1147,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
               </div>
 
               {/* Overview Waveform (Hidden on small screens) */}
-              <div className="w-24 lg:w-32 shrink-0 text-center hidden lg:block">
+              <div className="w-24 2xl:w-32 shrink-0 text-center hidden lg:block">
                 <span>WAVEFORM</span>
               </div>
 
@@ -1147,6 +1208,12 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                   return (
                     <div
                       key={track.id}
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData(TRACK_DRAG_TYPE, track.id);
+                        e.dataTransfer.effectAllowed = 'copy';
+                      }}
+                      title="Drag onto a deck or a crate"
                       tabIndex={0}
                       onClick={() => setSelectedTrackId(track.id)}
                       onKeyDown={(e) => {
@@ -1241,6 +1308,21 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                           <Headphones className="w-3 h-3" />
                         </button>
 
+                        {track.source === 'local' && onRemoveTrack && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRemoveTrack(track);
+                            }}
+                            onKeyDown={(e) => e.stopPropagation()}
+                            className="p-1 rounded shrink-0 cursor-pointer text-slate-500 hover:text-red-400 hover:bg-slate-700 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                            title="Remove from library"
+                            aria-label={`Remove ${track.title} from library`}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+
                         <div className="flex flex-col truncate">
                           <div className="flex items-center gap-1.5 truncate">
                             <span
@@ -1284,7 +1366,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                       </div>
 
                       {/* Serato Camelot Key Badge */}
-                      <div className="w-16 shrink-0 text-center flex items-center justify-center">
+                      <div className="w-36 shrink-0 text-center flex items-center justify-center">
                         <CamelotKeyBadge
                           camelotKey={track.camelotKey}
                           musicalKey={track.key}
@@ -1295,12 +1377,12 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                       </div>
 
                       {/* Genre */}
-                      <div className="w-20 shrink-0 text-slate-400 group-hover:text-slate-300 truncate text-[11px] hidden sm:block">
+                      <div className="w-20 shrink-0 text-slate-400 group-hover:text-slate-300 truncate text-[11px] hidden xl:block">
                         {track.genre || 'Electronic'}
                       </div>
 
                       {/* Energy Level Bar */}
-                      <div className="w-12 shrink-0 flex items-center justify-center hidden md:flex" title={`Energy Level: ${track.energy ? Math.round(track.energy * 100) : 75}%`}>
+                      <div className="w-12 shrink-0 items-center justify-center hidden 2xl:flex" title={`Energy Level: ${track.energy ? Math.round(track.energy * 100) : 75}%`}>
                         <div className="w-9 h-1.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700/50">
                           <div
                             className="h-full bg-gradient-to-r from-cyan-500 to-amber-400"
@@ -1315,14 +1397,14 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                       </div>
 
                       {/* Overview Waveform (Serato 3-Band Color Waveform) */}
-                      <div className="w-24 lg:w-32 shrink-0 px-1 hidden lg:block">
+                      <div className="w-24 2xl:w-32 shrink-0 px-1 hidden lg:block">
                         <SeratoWaveformPreview
                           waveformData={track.waveformData}
                           accentColor={track.accentColor}
                           duration={track.duration}
                           previewOffset={isAuditioning ? previewOffset : 0}
                           isPlayingPreview={isAuditioning}
-                          onScrubPreview={(percent) => handleToggleAudition(track, percent)}
+                          onScrubPreview={(percent) => handlePreviewFrom(track, percent)}
                         />
                       </div>
 

@@ -1,4 +1,5 @@
 import { Track, TransitionStyle } from '../types';
+import { ensureAudio, holdAudio, releaseAudio } from './audioCache';
 import { detectBpm, detectKey, extractWaveformData } from './analyzer';
 import {
   TimeStretchNode,
@@ -336,6 +337,17 @@ class AudioEngine {
    * - loadTrack(file, { targetBpm: 128, quality: 'high' })
    * - loadTrack(track, { targetBpm: 128, quality: 'high' })
    */
+  /** Frees decoded audio that no deck or preview is using */
+  public releaseUnusedAudio() {
+    const keep = new Set<string>();
+    for (const id of ['A', 'B', 'C', 'D'] as const) {
+      const track = this.getDeck(id).track;
+      if (track) keep.add(track.id);
+    }
+    if (this.previewTrackId) keep.add(this.previewTrackId);
+    releaseAudio(keep);
+  }
+
   public async loadTrack(
     deckIdOrTrackOrFile: 'A' | 'B' | 'C' | 'D' | Track | File,
     trackOrOptions?: Track | TimeStretchOptions,
@@ -377,6 +389,10 @@ class AudioEngine {
     deck.pauseOffset = 0;
     deck.playbackRate = 1.0;
     deck.ended = false;
+
+    if (loadedTrack.audioBuffer) holdAudio(loadedTrack);
+    else ensureAudio(loadedTrack, this.getContext()).catch((err) => console.error('Could not open song:', err));
+    this.releaseUnusedAudio();
 
     // Apply TimeStretch options
     if (options) {
@@ -425,7 +441,15 @@ class AudioEngine {
     }
 
     const deck = this.getDeck(deckId);
-    if (!deck.track || !deck.track.audioBuffer) return;
+    if (!deck.track) return;
+    if (!deck.track.audioBuffer) {
+      // Still being read from disk: start as soon as it is ready
+      const waiting = deck.track;
+      ensureAudio(waiting, ctx)
+        .then(() => { if (deck.track === waiting && !deck.isPlaying) this.play(deckId, offset); })
+        .catch((err) => console.error('Could not open song:', err));
+      return;
+    }
 
     if (deck.source) {
       try {
@@ -758,6 +782,14 @@ class AudioEngine {
   // Quick Audition / Headphone Cue preview for Serato Library
   public playPreviewTrack(track: Track, offset = 0) {
     this.stopPreviewTrack();
+    if (!track.audioBuffer) {
+      this.previewTrackId = track.id;
+      ensureAudio(track, this.getContext())
+        .then(() => { if (this.previewTrackId === track.id) this.playPreviewTrack(track, offset); })
+        .catch((err) => console.error('Could not preview song:', err));
+      this.releaseUnusedAudio();
+      return;
+    }
     if (!track.audioBuffer || !this.ctx) return;
 
     try {

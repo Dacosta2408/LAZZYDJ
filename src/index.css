@@ -27,20 +27,12 @@
   }
 }
 
-/* Custom scrollbar for DJ library */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* Everything still scrolls, but no scroll bars are drawn */
+* {
+  scrollbar-width: none;
 }
-::-webkit-scrollbar-track {
-  background: #090b10;
-}
-::-webkit-scrollbar-thumb {
-  background: #1e293b;
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+*::-webkit-scrollbar {
+  display: none;
 }
 
 /* ==========================================================================
@@ -439,8 +431,13 @@ html {
 
 body {
   min-height: 100%;
-  overflow-y: auto;
+  overflow: hidden;
+}
+
+/* #root is the one page scroller, so content below the window stays reachable */
+#root {
   overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .app-shell {
@@ -572,3 +569,23 @@ body {
   }
 }
 
+
+/* Desktop: the app fits the window and only the song and crate lists scroll */
+@media (min-width: 900px) and (min-height: 560px) {
+  #root { overflow: hidden; }
+  .app-shell { height: 100vh; min-height: 0; overflow: hidden; padding-bottom: 0; }
+  .app-workspace-split { flex: 1 1 0; min-height: 0; overflow: hidden; }
+  .deck-mixer-pane { height: var(--deck-height); min-height: 0; overflow-y: auto; }
+  .app-shell--library-maximized .deck-mixer-pane { height: auto; }
+  .library-pane { flex: 1 1 0; min-height: 0; overflow: hidden; }
+  .library-pane .library-manager { flex: 1 1 0; height: 100%; min-height: 0; overflow: hidden; }
+  .library-pane .library-main-content { min-height: 0; }
+  .library-pane .library-track-list-scroll,
+  .library-pane #track-table-scroll-container { min-height: 0; max-height: none; }
+  .library-pane .library-crates-scroll { flex: 0 0 auto; min-height: 0; max-height: none; overflow: visible; }
+}
+
+[data-deck][data-drop] {
+  outline: 3px dashed #22d3ee;
+  outline-offset: -3px;
+}
