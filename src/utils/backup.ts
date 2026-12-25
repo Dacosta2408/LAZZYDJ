@@ -1,6 +1,7 @@
 // Backup file: crates, ratings, colours and cue points. The music files are not inside.
 import { Playlist, Track } from '../types';
 import { loadCues, saveCues } from './cueStore';
+import { addSetList, loadSetLists, storeSetLists } from './setLists';
 
 const songKey = (s: { title: string; artist: string; duration: number }) =>
   `${s.artist}|${s.title}|${Math.round(s.duration)}`.toLowerCase();
@@ -8,7 +9,7 @@ const songKey = (s: { title: string; artist: string; duration: number }) =>
 export function makeBackup(playlists: Playlist[], tracks: Track[]) {
   return {
     app: 'LazzyDJ',
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
     crates: playlists
       .filter((p) => p.isCustom)
@@ -18,6 +19,10 @@ export function makeBackup(playlists: Playlist[], tracks: Track[]) {
         // A folder's songs belong to the crates inside it
         songs: iconType === 'folder' ? [] : songs.map(songKey),
       })),
+    setLists: loadSetLists().map((list) => ({
+      name: list.name,
+      songs: list.trackIds.map((id) => tracks.find((t) => t.id === id)).filter((t): t is Track => !!t).map(songKey),
+    })),
     songs: tracks.map((t) => {
       const cues = loadCues(t.id);
       return {
@@ -25,6 +30,8 @@ export function makeBackup(playlists: Playlist[], tracks: Track[]) {
         rating: t.rating,
         colorTag: t.colorTag,
         comment: t.comment,
+        bpm: t.bpmLocked ? t.bpm : undefined,
+        key: t.keyLocked ? [t.key, t.camelotKey] : undefined,
         cue: cues.cuePoint,
         hot: cues.hotCues.map((c) => c?.time ?? null),
       };
@@ -47,15 +54,24 @@ export function readBackup(backup: Backup, playlists: Playlist[], tracks: Track[
     if (!track) { missing++; continue; }
     found++;
     if (saved.cue || saved.hot?.some((time) => time !== null)) saveCues(track.id, { cue: saved.cue, hot: saved.hot });
-    if (saved.rating || saved.colorTag || saved.comment) {
+    if (saved.rating || saved.colorTag || saved.comment || saved.bpm || saved.key) {
       changed.push({
         ...track,
         rating: saved.rating ?? track.rating,
         colorTag: saved.colorTag ?? track.colorTag,
         comment: saved.comment ?? track.comment,
+        ...(saved.bpm ? { bpm: saved.bpm, bpmLocked: true } : {}),
+        ...(saved.key ? { key: saved.key[0], camelotKey: saved.key[1], keyLocked: true } : {}),
       });
     }
   }
+
+  let sets = loadSetLists();
+  for (const list of backup.setLists || []) {
+    const ids = list.songs.map((key) => byKey.get(key)?.id).filter((id): id is string => !!id);
+    if (ids.length) sets = addSetList(sets, list.name, ids);
+  }
+  storeSetLists(sets);
 
   const merged = [...playlists];
   let crates = 0;

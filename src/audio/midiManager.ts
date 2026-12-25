@@ -249,7 +249,8 @@ class MidiManager {
           // 0-127 mapped to -1.0 to +1.0
           normalizedValue = ((data2 - 64) / 64);
         } else {
-          // Button noteon
+          // Buttons act when pressed; a release (value 0) is ignored
+          if (data2 === 0) continue;
           normalizedValue = data2;
         }
 
@@ -287,8 +288,9 @@ class MidiManager {
   }
 
   public setMapping(mapping: MidiMapping): void {
-    // Remove conflicting mapping for this action
-    this.mappings = this.mappings.filter((m) => m.action !== mapping.action);
+    // One job per control: drop this action's old control and whatever used the new one
+    this.mappings = this.mappings.filter((m) => m.action !== mapping.action
+      && !(m.channel === mapping.channel && m.messageType === mapping.messageType && m.controlNumber === mapping.controlNumber));
     this.mappings.push(mapping);
     this.saveMappingsToStorage();
   }

@@ -20,6 +20,8 @@ import { removeStems } from './utils/stems';
 import { MiniTransitionMode, MiniAutomixState } from './components/MiniController';
 import { generateSmartRandomQueue } from './utils/smartAutomixQueue';
 import { useAutomix } from './hooks/useAutomix';
+import { allEffectsOff, toggleEffect } from './audio/fxControls';
+import type { FxName } from './audio/fxRack';
 import { useMidiController } from './hooks/useMidiController';
 import { SettingsModal, SettingsPage } from './components/SettingsModal';
 import { matchesSmart } from './utils/smartCrate';
@@ -842,6 +844,15 @@ export default function App() {
 
   const handleUpdateTrack = useCallback((updatedTrack: Track) => {
     holdAudio(updatedTrack);
+    automixHook.engine.updateTrack(updatedTrack);
+    // A deck holding this song takes the new tempo and key straight away
+    (['A', 'B', 'C', 'D'] as const).forEach((id) => {
+      const live = audioEngine.getDeck(id);
+      if (live?.track?.id !== updatedTrack.id) return;
+      const next = { ...updatedTrack, audioBuffer: live.track.audioBuffer };
+      live.track = next;
+      setDeckState(id, (d) => ({ ...d, track: next, bpm: next.bpm * (d.bpm / (d.originalBpm || d.bpm || 1)), originalBpm: next.bpm, key: next.key, camelotKey: next.camelotKey, originalKey: next.key }));
+    });
     updateStoredTrack(updatedTrack).catch((err) => console.error('Could not save track changes:', err));
     setTracks((prev) => prev.map((t) => (t.id === updatedTrack.id ? updatedTrack : t)));
     setPlaylists((prev) =>
@@ -869,7 +880,12 @@ export default function App() {
       try {
         const result = await audioEngine.analyzeTrack(track);
         const latest = tracksRef.current.find((t) => t.id === track.id);
-        if (latest) handleUpdateTrack({ ...latest, ...result, audioBuffer: track.audioBuffer });
+        if (latest) {
+          // Values corrected by hand stay as they are
+          if (latest.bpmLocked) result.bpm = latest.bpm;
+          if (latest.keyLocked) Object.assign(result, { key: latest.key, camelotKey: latest.camelotKey });
+          handleUpdateTrack({ ...latest, ...result, audioBuffer: track.audioBuffer });
+        }
       } catch (err) {
         console.error('Could not analyze:', track.title, err);
         failed++;
@@ -878,6 +894,14 @@ export default function App() {
       onProgress(index + 1, mine.length);
     }
     setLibraryNotice(`Analyzed ${mine.length - failed} songs.${failed ? ` ${failed} could not be read.` : ''}`);
+  }, [handleUpdateTrack]);
+
+  // Forget hand corrections and measure one song again
+  const handleReanalyzeTrack = useCallback(async (track: Track) => {
+    const result = await audioEngine.analyzeTrack(track);
+    const latest = tracksRef.current.find((t) => t.id === track.id) || track;
+    handleUpdateTrack({ ...latest, ...result, bpmLocked: false, keyLocked: false });
+    audioEngine.releaseUnusedAudio();
   }, [handleUpdateTrack]);
 
   const handleExportLibrary = useCallback(() => {
@@ -998,6 +1022,21 @@ export default function App() {
     },
     onAutomixStop: () => handleStopAutomix(),
     onAutomixSkip: () => handleMiniSkip(),
+    onDeckHotCue: (deckId, index) => handleHotCue(deckId, index),
+    onDeckLoop: (deckId, change) => {
+      if (change === 'toggle') return handleToggleLoop(deckId);
+      const length = getDeckState(deckId).loopLength * (change === 'half' ? 0.5 : 2);
+      if (length < 0.125 || length > 16) return;
+      if (audioEngine.getDeck(deckId).loop) handleSetLoopLength(deckId, length);
+      else setDeckState(deckId, (d) => ({ ...d, loopLength: length }));
+    },
+    onEffect: (name) => {
+      if (name === 'off') return allEffectsOff();
+      if (getSettings().effectsOff.includes(name as FxName)) return;
+      const playing = [deckA, deckB, deckC, deckD].find((d) => d.isPlaying) ?? deckA;
+      audioEngine.getContext();
+      toggleEffect(name as FxName, playing.bpm || 120);
+    },
   });
 
   // Workspace Mode Selector Handler (2 Deck, 4 Deck, Automix)
@@ -1387,6 +1426,7 @@ export default function App() {
             onExportLibrary={handleExportLibrary}
             onImportLibrary={handleImportLibrary}
             onUpdateTrack={handleUpdateTrack}
+          onReanalyzeTrack={handleReanalyzeTrack}
             onRemoveTrack={handleRemoveTrack}
             onDropOnCrate={(playlistId, trackId) => {
               const track = tracks.find((t) => t.id === trackId);

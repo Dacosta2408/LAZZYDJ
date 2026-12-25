@@ -1,5 +1,12 @@
 # Changelog
 
+## 48.3.0 (2026-12-24)
+
+- Correct a song's BPM and key by hand, or tap the tempo
+- Save Auto Mix set lists and play them again; they are part of the backup
+- Controller buttons for hot cues, loops and effects
+- Windows installer with one-click updates from GitHub releases
+
 ## 48.2.4 (2026-12-24)
 
 - Library "Filter by" bar with sorting and BPM and key filters; key sort now orders 1A to 12B correctly

@@ -142,7 +142,8 @@ function findBars(samples: Float32Array, sampleRate: number, beat: number, offse
   return { bar: offset + one * beat, phrase: offset + section * beat };
 }
 
-export function findBeatGrid(samples: Float32Array, sampleRate: number, bpmGuess: number): BeatGrid {
+/** `fixed` keeps the tempo given by the person and only finds where its beats and bars fall */
+export function findBeatGrid(samples: Float32Array, sampleRate: number, bpmGuess: number, fixed = false): BeatGrid {
   const range = audibleRange(samples, sampleRate);
   const unknown = { bpm: bpmGuess, offset: 0, bar: 0, phrase: 0, ...range };
   const hop = Math.round(sampleRate / FRAMES_PER_SECOND);
@@ -153,6 +154,8 @@ export function findBeatGrid(samples: Float32Array, sampleRate: number, bpmGuess
   const { curve: bass, punch } = onsetCurve(samples, sampleRate, hop, frames, true);
   const mixed = full.map((v, i) => v + bass[i] * 1.5);
 
+  let best = { power: 0, bpm: bpmGuess };
+  if (!fixed) {
   // 1. Rough tempo: how strongly the song repeats after one, two and four beats
   const maxLag = Math.ceil((rate * 60 * 4) / MIN_BPM) + 2;
   const repeats = new Float32Array(maxLag);
@@ -203,13 +206,15 @@ export function findBeatGrid(samples: Float32Array, sampleRate: number, bpmGuess
   }
 
   // 2. Exact tempo: the pulse that stays in step over the whole song
-  let best = { power: 0, bpm: rough };
+  best = { power: 0, bpm: rough };
   for (let bpm = rough * 0.98; bpm <= rough * 1.02; bpm += 0.01) {
     const { power } = pulse(mixed, rate, bpm);
     if (power > best.power) best = { power, bpm };
   }
   const whole = Math.round(best.bpm);
-  const bpm = Math.abs(best.bpm - whole) < 0.05 ? whole : Math.round(best.bpm * 100) / 100;
+  best.bpm = Math.abs(best.bpm - whole) < 0.05 ? whole : best.bpm;
+  }
+  const bpm = Math.round(best.bpm * 100) / 100;
 
   // 3. Where the beats fall: follow the kick drum when there is one
   // The loudest low hits are the kick drum, so softer off-beat bass notes do not move the beat
@@ -222,17 +227,18 @@ export function findBeatGrid(samples: Float32Array, sampleRate: number, bpmGuess
   return { bpm, offset, ...findBars(samples, sampleRate, 60 / bpm, offset, range.start), ...range };
 }
 
-const cache = new WeakMap<AudioBuffer, BeatGrid>();
+const cache = new WeakMap<AudioBuffer, { locked: number; grid: BeatGrid }>();
 
 export function gridFor(track: Track): BeatGrid {
   const buffer = track.audioBuffer;
   if (!buffer) return { bpm: track.bpm, offset: 0, bar: 0, phrase: 0, start: 0, end: track.duration };
-  let grid = cache.get(buffer);
-  if (!grid) {
-    grid = findBeatGrid(buffer.getChannelData(0), buffer.sampleRate, track.bpm);
-    cache.set(buffer, grid);
+  const locked = track.bpmLocked ? track.bpm : 0;
+  let saved = cache.get(buffer);
+  if (!saved || saved.locked !== locked) {
+    saved = { locked, grid: findBeatGrid(buffer.getChannelData(0), buffer.sampleRate, track.bpm, locked > 0) };
+    cache.set(buffer, saved);
   }
-  return grid;
+  return saved.grid;
 }
 
 /** How far into the current beat a time is, from 0 to 1 */

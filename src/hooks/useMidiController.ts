@@ -14,6 +14,9 @@ export interface UseMidiControllerOptions {
   onAutomixPauseResume?: () => void;
   onAutomixStop?: () => void;
   onAutomixSkip?: () => void;
+  onDeckHotCue?: (deckId: 'A' | 'B' | 'C' | 'D', index: number) => void;
+  onDeckLoop?: (deckId: 'A' | 'B' | 'C' | 'D', change: 'toggle' | 'half' | 'double') => void;
+  onEffect?: (name: string) => void;
 }
 
 export function useMidiController(options: UseMidiControllerOptions = {}) {
@@ -52,6 +55,17 @@ export function useMidiController(options: UseMidiControllerOptions = {}) {
     // Listen for mapped actions
     const unsubActions = midiManager.onAction((action, value) => {
       const opts = optionsRef.current;
+      const pad = /^deck([ABCD])\.(hotcue([1-4])|loop|loopHalf|loopDouble)$/.exec(action);
+      if (pad) {
+        const deckId = pad[1] as 'A' | 'B' | 'C' | 'D';
+        if (pad[3]) opts.onDeckHotCue?.(deckId, Number(pad[3]) - 1);
+        else opts.onDeckLoop?.(deckId, pad[2] === 'loop' ? 'toggle' : pad[2] === 'loopHalf' ? 'half' : 'double');
+        return;
+      }
+      if (action.startsWith('fx.')) {
+        opts.onEffect?.(action.slice(3));
+        return;
+      }
       switch (action) {
         case 'deckA.playPause':
           opts.onDeckPlayPause?.('A');

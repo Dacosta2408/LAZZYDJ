@@ -3,6 +3,7 @@ import { useSettings } from '../utils/settings';
 import { audioEngine } from '../audio/audioEngine';
 import { gridFor } from '../audio/beatGrid';
 import { FX_LIST, FxName, ONE_SHOTS } from '../audio/fxRack';
+import { allEffectsOff, brakeEffect, FX_CHANGED, toggleEffect } from '../audio/fxControls';
 import { DeckState } from '../types';
 import { DECK_COLOR, DECK_NUMBER, DeckId, drawWave, levelBetween, peaksFor, useAnimatedCanvas, waveStep } from './waveform';
 
@@ -65,27 +66,12 @@ export const CenterConsole: React.FC<CenterConsoleProps> = (props) => {
     setFxOn((list) => list.filter((name) => !effectsOff.includes(name)));
   }, [effectsOff]);
 
-  // Brake is a one-off: the music winds down and stops. With echo, the last beat rings on.
-  const brake = (withEcho: boolean) => {
-    const beat = 60 / tempo;
-    if (withEcho && !fxOn.includes('echo')) {
-      audioEngine.fx?.set('echo', true, tempo);
-      window.setTimeout(() => audioEngine.fx?.set('echo', false, tempo), beat * 6000);
-    }
-    audioEngine.brake(beat * 2);
-  };
-
-  const toggleFx = (name: FxName) => {
-    const on = !fxOn.includes(name);
-    audioEngine.fx?.set(name, on, tempo);
-    setFxOn((list) => (on ? [...list, name] : list.filter((n) => n !== name)));
-  };
-
-  const allFxOff = () => {
-    audioEngine.fx?.allOff();
-    audioEngine.resetEffects();
-    setFxOn([]);
-  };
+  // Follow effects switched from a controller as well
+  useEffect(() => {
+    const sync = () => setFxOn(FX_LIST.map((fx) => fx.name).filter((name) => audioEngine.fx?.isOn(name)));
+    window.addEventListener(FX_CHANGED, sync);
+    return () => window.removeEventListener(FX_CHANGED, sync);
+  }, []);
 
   const canvasRef = useAnimatedCanvas((ctx, width, height) => {
     const column = width / columns.length;
@@ -181,15 +167,15 @@ export const CenterConsole: React.FC<CenterConsoleProps> = (props) => {
       </div>
       <div className="cc-fx">
         {shown.map((fx) => (ONE_SHOTS.includes(fx.name) ? (
-          <button key={fx.name} id={`fx-${fx.name}`} className="dk-btn" onClick={() => brake(fx.name === 'echobrake')} title={fx.name === 'brake' ? 'The music winds down and stops. Press play to carry on' : 'Brake with an echo tail'}>{fx.label}</button>
+          <button key={fx.name} id={`fx-${fx.name}`} className="dk-btn" onClick={() => brakeEffect(fx.name === 'echobrake', tempo)} title={fx.name === 'brake' ? 'The music winds down and stops. Press play to carry on' : 'Brake with an echo tail'}>{fx.label}</button>
         ) : (
-          <button key={fx.name} id={`fx-${fx.name}`} className={`dk-btn ${fxOn.includes(fx.name) ? 'dk-on' : ''}`} onClick={() => toggleFx(fx.name)} aria-pressed={fxOn.includes(fx.name)} title={`${fx.label}: click to turn on, click again to turn off`}>{fx.label}</button>
+          <button key={fx.name} id={`fx-${fx.name}`} className={`dk-btn ${fxOn.includes(fx.name) ? 'dk-on' : ''}`} onClick={() => toggleEffect(fx.name, tempo)} aria-pressed={fxOn.includes(fx.name)} title={`${fx.label}: click to turn on, click again to turn off`}>{fx.label}</button>
         )))}
       </div>
       <div className="cc-row">
         <button className="dk-btn" onClick={() => props.onCloneDeck('A', 'B')} title="Copy the song and position from deck 1 to deck 2 (deck 2 must be stopped)">1 → 2</button>
         <button id="btn-mix-now" className="dk-btn cc-mix" onClick={props.onMixNow} title="Start auto mix, or mix to the next song now">MIX NOW</button>
-        <button className="dk-btn" onClick={allFxOff} title="Turn off every effect">FX OFF</button>
+        <button className="dk-btn" onClick={allEffectsOff} title="Turn off every effect">FX OFF</button>
         <button className="dk-btn" onClick={() => props.onCloneDeck('B', 'A')} title="Copy the song and position from deck 2 to deck 1 (deck 1 must be stopped)">1 ← 2</button>
       </div>
 

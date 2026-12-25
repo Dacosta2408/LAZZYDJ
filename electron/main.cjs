@@ -3,6 +3,7 @@ const http = require('http');
 const path = require('path');
 
 const isDev = !app.isPackaged;
+require('./updates.cjs');
 const allowed = ['midi', 'midiSysex', 'media', 'audioCapture', 'fullscreen', 'speaker-selection'];
 
 function createWindow() {

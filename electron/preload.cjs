@@ -10,5 +10,13 @@ contextBridge.exposeInMainWorld('lazydj', {
   separateStems: (id, left, right, playing) => ipcRenderer.invoke('stems:separate', id, left, right, playing),
   stemsPlaying: (value) => ipcRenderer.send('stems:playing', value),
   cancelStems: () => ipcRenderer.send('stems:cancel'),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  downloadUpdate: () => ipcRenderer.invoke('update:download'),
+  installUpdate: () => ipcRenderer.send('update:install'),
+  onUpdateProgress: (listener) => {
+    const forward = (event, percent) => listener(percent);
+    ipcRenderer.on('update:progress', forward);
+    return () => ipcRenderer.removeListener('update:progress', forward);
+  },
   onStemsProgress: (listener) => ipcRenderer.on('stems:progress', (event, id, value) => listener(id, value)),
 });

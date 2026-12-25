@@ -6,10 +6,13 @@
  */
 
 import React, { useState } from 'react';
-import { Play, Square, FastForward, XCircle, Shuffle, Trash2, Settings2, Pause, Library, Wand2, Sparkles, ChevronUp, ChevronDown, X, ListMusic } from 'lucide-react';
+import { Play, Square, FastForward, XCircle, Shuffle, Trash2, Settings2, Pause, Library, Wand2, Sparkles, Save, ChevronUp, ChevronDown, X, ListMusic } from 'lucide-react';
 import { SpectrumBars } from './SpectrumBars';
 import { SpotifyPicker } from './SpotifyPicker';
 import { SPOTIFY_ENABLED } from '../features';
+import { SetLists } from './SetLists';
+import { audioEngine } from '../audio/audioEngine';
+import { ensureAudio } from '../audio/audioCache';
 import { useAutomix } from '../hooks/useAutomix';
 import { getSettings, Settings, updateSettings, useSettings } from '../utils/settings';
 import { FX_LIST, FxName } from '../audio/fxRack';
@@ -80,6 +83,7 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
 
   const [showConfig, setShowConfig] = useState(false);
   const [showSpotify, setShowSpotify] = useState(false);
+  const [showSets, setShowSets] = useState(false);
   const { autoEffects } = useSettings();
   // Every mix choice is remembered for the next time the app is opened
   const change = (mix: Settings['automix']) => {
@@ -107,6 +111,16 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
     onReorder?.(updated);
   };
 
+  const playSet = (songs: Track[]) => {
+    engine.loadSet(songs);
+    setOrder(null);
+    if (engine.isRunning()) return;
+    // Read the first songs from disk before playback starts
+    Promise.all(songs.slice(0, 2).map((t) => ensureAudio(t, audioEngine.getContext())))
+      .then(() => startAutomix())
+      .catch(() => window.alert('A song in this set list could not be opened.'));
+  };
+
   return (
     <div id="automix-control-hub" className={`am ${className}`}>
       <div className="am-head">
@@ -118,10 +132,13 @@ export const AutomixPanel: React.FC<AutomixPanelProps> = ({
         </div>
         <button id="btn-automix-library" onClick={onFullLibrary} className="dk-btn am-lib" title="Add or remove songs while the mix keeps playing"><Library />FULL LIBRARY</button>
         {SPOTIFY_ENABLED && <button id="btn-am-spotify" onClick={() => setShowSpotify(!showSpotify)} className={`dk-btn am-lib ${showSpotify ? 'dk-on' : ''}`} aria-expanded={showSpotify} title="Queue songs from your Spotify playlists"><ListMusic />SPOTIFY</button>}
+        <button id="btn-am-sets" onClick={() => setShowSets(true)} className="dk-btn am-lib" title="Save this running order, or play a saved one"><Save />SET LISTS</button>
         {onClose && (
           <button onClick={onClose} className="dk-btn am-close" title="Back to the decks"><X /></button>
         )}
       </div>
+
+      {showSets && <SetLists current={engine.getSet()} library={availableTracks} onPlay={playSet} onClose={() => setShowSets(false)} />}
 
       {showSpotify && (
         <SpotifyPicker tracks={availableTracks} queue={running ? [...queue, ...[currentTrack, nextTrack].filter((t): t is Track => !!t)] : queue} onAdd={(songs) => { enqueue(songs); setOrder(null); }} onClose={() => setShowSpotify(false)} onSetup={onFullLibrary} />

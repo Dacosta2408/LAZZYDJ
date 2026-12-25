@@ -6,6 +6,8 @@ export interface Track {
   bpm: number;
   key: string; // e.g. "Am", "C", "F#m"
   camelotKey: string; // e.g. "8A", "8B", "11A"
+  bpmLocked?: boolean; // BPM was corrected by hand, so analysis leaves it alone
+  keyLocked?: boolean; // the same for the key
   genre: string;
   source: 'demo' | 'local' | 'cloud';
   filePath?: string;
@@ -138,7 +140,9 @@ export type MidiAction =
   | 'mixer.channelA.volume' | 'mixer.channelB.volume'
   | 'mixer.channelC.volume' | 'mixer.channelD.volume'
   | 'mixer.crossfader'
-  | 'automix.start' | 'automix.pauseResume' | 'automix.stop' | 'automix.skip';
+  | 'automix.start' | 'automix.pauseResume' | 'automix.stop' | 'automix.skip'
+  | `deck${'A' | 'B' | 'C' | 'D'}.${'hotcue1' | 'hotcue2' | 'hotcue3' | 'hotcue4' | 'loop' | 'loopHalf' | 'loopDouble'}`
+  | `fx.${string}`;
 
 export interface MidiMapping {
   action: MidiAction;

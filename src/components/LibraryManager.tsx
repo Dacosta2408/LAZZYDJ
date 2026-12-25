@@ -1,4 +1,5 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import { TrackEditor } from './TrackEditor';
 import { Track, Playlist } from '../types';
 import { evaluateHarmonicMix } from '../audio/analyzer';
 import { audioEngine } from '../audio/audioEngine';
@@ -77,6 +78,7 @@ export interface LibraryManagerProps {
   onAnalyzeLibrary: (onProgress: (done: number, total: number) => void) => Promise<void>;
   onExportLibrary: () => void;
   onImportLibrary: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onReanalyzeTrack?: (track: Track) => Promise<void>;
   onUpdateTrack?: (updatedTrack: Track) => void;
   onRemoveTrack?: (track: Track) => void;
   automixState?: MiniAutomixState;
@@ -174,6 +176,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   onExportLibrary,
   onImportLibrary,
   onUpdateTrack,
+  onReanalyzeTrack,
   automixState,
   onMiniPause,
   onMiniResume,
@@ -281,6 +284,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
 
   // Selected track & color picker
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [colorPickerTrackId, setColorPickerTrackId] = useState<string | null>(null);
 
   // Audition / Headphone Preview
@@ -1594,7 +1598,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                       </div>
 
                       {/* BPM (Highlighted if matching Deck A) */}
-                      <div className="w-14 shrink-0 text-center">
+                      <button type="button" data-edit="bpm" title={track.bpmLocked ? 'BPM set by hand. Click to edit.' : 'Click to correct the BPM'} onClick={(e) => { e.stopPropagation(); setEditingId(track.id); }} onDoubleClick={(e) => e.stopPropagation()} className="lz-cell w-14 shrink-0 text-center">
                         <span
                           className={`font-bold font-mono px-1 py-0.5 rounded text-[11px] ${
                             Math.abs(track.bpm - deckABpm) <= 0.5
@@ -1602,12 +1606,12 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                               : 'text-slate-200'
                           }`}
                         >
-                          {track.bpm.toFixed(1)}
+                          {track.bpm.toFixed(1)}{track.bpmLocked ? '*' : ''}
                         </span>
-                      </div>
+                      </button>
 
                       {/* Serato Camelot Key Badge */}
-                      <div className="w-36 shrink-0 text-center flex items-center justify-center">
+                      <button type="button" data-edit="key" title={track.keyLocked ? 'Key set by hand. Click to edit.' : 'Click to correct the key'} onClick={(e) => { e.stopPropagation(); setEditingId(track.id); }} onDoubleClick={(e) => e.stopPropagation()} className="lz-cell w-36 shrink-0 text-center flex items-center justify-center">
                         <CamelotKeyBadge
                           camelotKey={track.camelotKey}
                           musicalKey={track.key}
@@ -1615,7 +1619,8 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                           deckBKey={deckBCamelotKey}
                           size="sm"
                         />
-                      </div>
+                        {track.keyLocked ? '*' : ''}
+                      </button>
 
                       {/* Genre */}
                       <div className="w-20 shrink-0 text-slate-400 group-hover:text-slate-300 truncate text-[11px] hidden xl:block">
@@ -2066,6 +2071,8 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
                     </div>
                   </div>
 
+                  <button type="button" id="btn-edit-track" className="dk-btn lz-edit" onClick={() => setEditingId(selectedTrack.id)}>EDIT BPM AND KEY</button>
+
                   {/* Star Rating & Color Tag */}
                   <div className="p-2 bg-slate-900/80 border border-slate-800 rounded flex items-center justify-between">
                     <span className="text-[10px] font-bold text-slate-400 uppercase">RATING:</span>
@@ -2166,6 +2173,20 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
           <span className="text-emerald-400 font-bold">READY</span>
         </div>
       </div>
+      {tracks.filter((t) => t.id === editingId).map((track) => (
+        <TrackEditor
+          key={track.id}
+          track={track}
+          listening={previewTrackId === track.id}
+          onListen={() => handleToggleAudition(track)}
+          onSave={(next) => onUpdateTrack?.(next)}
+          onAutomatic={async (t) => { await onReanalyzeTrack?.(t); }}
+          onClose={() => {
+            if (previewTrackId === track.id) { audioEngine.stopPreviewTrack(); setPreviewTrackId(null); }
+            setEditingId(null);
+          }}
+        />
+      ))}
     </div>
   );
 };

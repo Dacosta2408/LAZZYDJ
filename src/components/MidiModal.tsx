@@ -11,6 +11,7 @@ import {
   CheckCircle2, 
   AlertCircle 
 } from 'lucide-react';
+import { FX_LIST } from '../audio/fxRack';
 import { MidiAction, MidiMapping, MidiDeviceInfo } from '../types';
 
 interface MidiModalProps {
@@ -86,6 +87,20 @@ const ACTION_GROUPS: { group: string; actions: { action: MidiAction; label: stri
     ],
   },
 ];
+
+// Hot cue and loop buttons are the same for every deck
+(['A', 'B', 'C', 'D'] as const).forEach((deck, i) => {
+  ACTION_GROUPS[i].actions.push(
+    ...([1, 2, 3, 4] as const).map((n) => ({ action: `deck${deck}.hotcue${n}` as MidiAction, label: `Hot Cue ${n}`, icon: 'cue' })),
+    { action: `deck${deck}.loop`, label: 'Loop On / Off', icon: 'sync' },
+    { action: `deck${deck}.loopHalf`, label: 'Loop Half', icon: 'sync' },
+    { action: `deck${deck}.loopDouble`, label: 'Loop Double', icon: 'sync' },
+  );
+});
+ACTION_GROUPS.push({
+  group: 'Effects',
+  actions: [{ name: 'off', label: 'All effects off' }, ...FX_LIST].map((fx) => ({ action: `fx.${fx.name}` as MidiAction, label: fx.label, icon: 'fx' })),
+});
 
 export const MidiModal: React.FC<MidiModalProps> = ({
   isOpen,

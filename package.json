@@ -1,7 +1,7 @@
 {
   "name": "lazydj",
   "private": true,
-  "version": "48.2.4",
+  "version": "48.3.0",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -11,13 +11,14 @@
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "lint": "tsc --noEmit",
     "electron:dev": "concurrently -k \"npm run dev\" \"wait-on http://localhost:3000 && electron .\"",
-    "electron:build": "vite build && electron-builder --win"
+    "electron:build": "vite build && electron-builder --win --publish never"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.1.14",
     "@vitejs/plugin-react": "^5.0.4",
     "demucs-web": "^1.0.2",
+    "electron-updater": "^6.8.11",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "onnxruntime-node": "^1.31.1",
@@ -53,7 +54,8 @@
       "dist/**/*",
       "electron/**/*",
       "package.json",
-      "!node_modules/onnxruntime-node/bin/napi-v*/{linux,darwin}/**"
+      "!node_modules/onnxruntime-node/bin/napi-v*/{linux,darwin}/**",
+      "!node_modules/onnxruntime-web/**"
     ],
     "win": {
       "icon": "electron/icon.ico",
@@ -61,7 +63,8 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "LazzyDJ-Setup-${version}.${ext}"
     },
     "asarUnpack": [
       "node_modules/onnxruntime-node/**"
@@ -71,6 +74,11 @@
         "from": "models",
         "to": "models"
       }
-    ]
+    ],
+    "publish": {
+      "provider": "github",
+      "owner": "Dacosta2408",
+      "repo": "LAZZYDJ"
+    }
   }
 }

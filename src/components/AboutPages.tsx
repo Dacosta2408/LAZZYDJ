@@ -3,8 +3,17 @@ import React, { useState } from 'react';
 import licenseText from '../../LICENSE?raw';
 import { APP_VERSION, REPO_URL, WHATS_NEW } from '../version';
 
+interface Bridge {
+  openExternal?: (u: string) => void;
+  checkUpdate?: () => Promise<{ state: 'dev' | 'latest' | 'available' | 'none' | 'error'; version?: string }>;
+  downloadUpdate?: () => Promise<{ ok: boolean }>;
+  installUpdate?: () => void;
+  onUpdateProgress?: (listener: (percent: number) => void) => () => void;
+}
+const desktop = () => (window as unknown as { lazydj?: Bridge }).lazydj;
+
 const openLink = (url: string) => {
-  const bridge = (window as unknown as { lazydj?: { openExternal?: (u: string) => void } }).lazydj;
+  const bridge = desktop();
   if (bridge?.openExternal) bridge.openExternal(url);
   else window.open(url, '_blank', 'noopener');
 };
@@ -23,12 +32,26 @@ export const UpdatesPage: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [download, setDownload] = useState('');
+  // Installed copies update themselves: download, then restart
+  const [step, setStep] = useState<'idle' | 'found' | 'ready'>('idle');
 
   const check = async () => {
     setBusy(true);
     setMessage('Checking...');
     setDownload('');
+    setStep('idle');
     try {
+      const installed = await desktop()?.checkUpdate?.();
+      if (installed && installed.state !== 'dev') {
+        if (installed.state === 'available') setStep('found');
+        setMessage({
+          available: `Version ${installed.version} is available.`,
+          latest: 'You have the latest version.',
+          none: 'No public release has been published yet.',
+          error: 'Could not check. Make sure this computer is online and try again.',
+        }[installed.state]);
+        return;
+      }
       const answer = await fetch(`${REPO_URL.replace('github.com', 'api.github.com/repos')}/releases/latest`, { cache: 'no-store' });
       if (answer.status === 404) {
         setMessage('No public release has been published yet.');
@@ -50,6 +73,17 @@ export const UpdatesPage: React.FC = () => {
     }
   };
 
+  const fetchUpdate = async () => {
+    setBusy(true);
+    setMessage('Downloading...');
+    const stop = desktop()?.onUpdateProgress?.((percent) => setMessage(`Downloading... ${Math.round(percent)}%`));
+    const result = await desktop()?.downloadUpdate?.();
+    stop?.();
+    setStep(result?.ok ? 'ready' : 'found');
+    setMessage(result?.ok ? 'Downloaded. It installs when you restart LAZZYDJ.' : 'The download did not finish. Try again.');
+    setBusy(false);
+  };
+
   return (
     <>
       <section className="st-card">
@@ -58,6 +92,8 @@ export const UpdatesPage: React.FC = () => {
         <div className="st-choices">
           <button id="btn-check-updates" type="button" className="dk-btn dk-on" disabled={busy} onClick={check}>Check for updates</button>
           {download && <button type="button" className="dk-btn" onClick={() => openLink(download)}>Open download page</button>}
+          {step === 'found' && <button id="btn-download-update" type="button" className="dk-btn dk-on" disabled={busy} onClick={fetchUpdate}>Download update</button>}
+          {step === 'ready' && <button id="btn-install-update" type="button" className="dk-btn dk-on" onClick={() => desktop()?.installUpdate?.()}>Restart and install (stops the music)</button>}
         </div>
         <p role="status">{message}</p>
       </section>

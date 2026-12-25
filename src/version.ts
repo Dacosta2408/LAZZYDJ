@@ -5,6 +5,10 @@ export const APP_VERSION = __APP_VERSION__;
 export const REPO_URL = 'https://github.com/Dacosta2408/LAZZYDJ';
 
 export const WHATS_NEW = [
+  'Correct a song\'s BPM and key by hand, or tap the tempo',
+  'Save Auto Mix set lists and play them again',
+  'Controller buttons for hot cues, loops and effects',
+  'Windows installer with one-click updates',
   'Filter by bar in the library: sort and narrow songs by BPM and key',
   'Many more keyboard shortcuts',
   'Redesigned Settings with MIDI controller, updates and About pages',

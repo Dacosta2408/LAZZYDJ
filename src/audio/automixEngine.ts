@@ -415,6 +415,32 @@ export class AutomixEngine {
     return false;
   }
 
+  /** A song's details were edited: use the new copy everywhere */
+  public updateTrack(track: Track) {
+    const swap = (t: Track) => (t.id === track.id ? track : t);
+    this.playlistQueue = this.playlistQueue.map(swap);
+    this.pool = this.pool.map(swap);
+    this.plan = null;
+    this.emit('queueUpdate', this.getQueue());
+  }
+
+  /** The running order: the song playing, the one loaded next, then the queue */
+  public getSet(): Track[] {
+    const songs: (Track | null | undefined)[] = this.running
+      ? [audioEngine.getDeck(this.activeDeckId)?.track, this.standbyReady ? audioEngine.getDeck(this.standbyDeckId)?.track : null]
+      : [];
+    return [...songs.filter((t): t is Track => !!t), ...this.playlistQueue];
+  }
+
+  /** Plays a saved set list: these songs, in this order, after the one that is playing */
+  public loadSet(tracks: Track[]) {
+    const playing = this.running ? audioEngine.getDeck(this.activeDeckId)?.track?.id : undefined;
+    const songs = tracks[0]?.id === playing ? tracks.slice(1) : tracks;
+    this.pool = [...tracks];
+    if (!this.mix) this.standbyReady = false;
+    this.setQueue(songs);
+  }
+
   /**
    * Clears the entire queue
    */
