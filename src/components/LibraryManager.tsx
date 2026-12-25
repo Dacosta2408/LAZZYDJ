@@ -3,6 +3,7 @@ import { Track, Playlist } from '../types';
 import { evaluateHarmonicMix } from '../audio/analyzer';
 import { audioEngine } from '../audio/audioEngine';
 import { ImportItem, TRACK_DRAG_TYPE, itemsFromDrop } from '../utils/importFiles';
+import { shortcutBlocked } from '../utils/shortcuts';
 import { CrateTree, isFolder, LibraryView } from './library/CrateTree';
 import { DjFxManager } from './library/DjFxManager';
 import { SpotifyPane } from './library/SpotifyPane';
@@ -130,6 +131,24 @@ const SERATO_COLORS = [
   { name: 'None', color: 'transparent' },
 ];
 
+const BPM_RANGES: Array<[string, string, number, number]> = [
+  ['all', 'All', 0, 1e9],
+  ['r1', 'Under 100', 0, 100],
+  ['r2', '100-114', 100, 115],
+  ['r3', '115-124', 115, 125],
+  ['r4', '125-134', 125, 135],
+  ['r5', '135 and up', 135, 1e9],
+];
+const CAMELOT_KEYS = Array.from({ length: 12 }, (_, i) => [`${i + 1}A`, `${i + 1}B`]).flat();
+const SORTS: Array<[SortField, SortDirection, string]> = [
+  ['index', 'asc', 'Added'],
+  ['bpm', 'asc', 'BPM low to high'],
+  ['bpm', 'desc', 'BPM high to low'],
+  ['key', 'asc', 'Key'],
+  ['title', 'asc', 'Title'],
+  ['artist', 'asc', 'Artist'],
+];
+
 export const LibraryManager: React.FC<LibraryManagerProps> = ({
   tracks,
   playlists,
@@ -232,6 +251,26 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
   // Sorting
   const [sortField, setSortField] = useState<SortField>('index');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+
+  // Filter by bar
+  const [showFilters, setShowFilters] = useState(() => localStorage.getItem('lazzydj.filterBar') !== '0');
+  const [bpmRange, setBpmRange] = useState('all');
+  const [keyPick, setKeyPick] = useState('all');
+  const toggleFilters = () => {
+    // A hidden filter must not keep hiding songs
+    if (showFilters) { setBpmRange('all'); setKeyPick('all'); }
+    localStorage.setItem('lazzydj.filterBar', showFilters ? '0' : '1');
+    setShowFilters(!showFilters);
+  };
+  const resetFilters = () => {
+    setBpmRange('all');
+    setKeyPick('all');
+    setSearchQuery('');
+    setBpmMatchFilter('all');
+    setKeyMatchFilter('all');
+    setSortField('index');
+    setSortDirection('asc');
+  };
 
   // Font size scaler (Serato A- / A / A+)
   const [fontSizeMode, setFontSizeMode] = useState<'sm' | 'md' | 'lg'>('md');
@@ -380,6 +419,10 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
       });
     }
 
+    const [, , low, high] = BPM_RANGES.find(([id]) => id === bpmRange)!;
+    if (bpmRange !== 'all') result = result.filter((t) => Math.round(t.bpm) >= low && Math.round(t.bpm) < high);
+    if (keyPick !== 'all') result = result.filter((t) => t.camelotKey === keyPick);
+
     // 4. Sorting
     result.sort((a, b) => {
       let comparison = 0;
@@ -394,7 +437,7 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
           comparison = a.bpm - b.bpm;
           break;
         case 'key':
-          comparison = a.camelotKey.localeCompare(b.camelotKey);
+          comparison = a.camelotKey.localeCompare(b.camelotKey, undefined, { numeric: true }) || a.bpm - b.bpm;
           break;
         case 'duration':
           comparison = a.duration - b.duration;
@@ -429,6 +472,8 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
     deckBCamelotKey,
     sortField,
     sortDirection,
+    bpmRange,
+    keyPick,
   ]);
 
   const pickedSongs = filteredAndSortedTracks.filter((t) => picked.includes(t.id));
@@ -454,6 +499,29 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
       setSortDirection('asc');
     }
   };
+
+  // Library keyboard shortcuts
+  const libraryKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  libraryKeyRef.current = (e: KeyboardEvent) => {
+    const key = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && key === 'f') {
+      e.preventDefault();
+      document.getElementById('library-search-input')?.focus();
+      return;
+    }
+    if (shortcutBlocked(e) || e.repeat) return;
+    const sorts: Record<string, SortField> = { b: 'bpm', k: 'key', t: 'title', a: 'artist' };
+    if (sorts[key]) handleSort(sorts[key]);
+    else if (key === 'f') toggleFilters();
+    else if (key === 'r') resetFilters();
+    else return;
+    e.preventDefault();
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => libraryKeyRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // Toggle single right utility panel
   const toggleUtilityPanel = (panel: UtilityPanelType) => {
@@ -865,6 +933,17 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
 
         {/* Right: Actions, Font Sizer, Utility Panel Selectors, Maximize */}
         <div className="flex items-center gap-1.5 flex-wrap justify-end ml-auto">
+          <button
+            id="btn-filter-bar"
+            type="button"
+            onClick={toggleFilters}
+            aria-pressed={showFilters}
+            className={`px-2 py-1 rounded text-xs font-bold border cursor-pointer ${showFilters ? 'bg-cyan-950 text-cyan-300 border-cyan-500' : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'}`}
+            title="Show or hide Filter by (F)"
+          >
+            Filter by
+          </button>
+
           {/* Analyze Files */}
           <button
             id="btn-analyze-files"
@@ -1021,6 +1100,30 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
           </button>
         </div>
       </div>
+
+      {showFilters && (
+        <div id="library-filter-bar" className="lib-filters">
+          <div role="group" aria-label="Sort by">
+            <span>Sort by</span>
+            {SORTS.map(([field, direction, label]) => {
+              const on = sortField === field && (field === 'index' || sortDirection === direction);
+              return <button key={label} type="button" className={on ? 'on' : ''} aria-pressed={on} onClick={() => { setSortField(field); setSortDirection(direction); }}>{label}</button>;
+            })}
+          </div>
+          <div role="group" aria-label="BPM">
+            <span>BPM</span>
+            {BPM_RANGES.map(([id, label]) => <button key={id} type="button" className={bpmRange === id ? 'on' : ''} aria-pressed={bpmRange === id} onClick={() => setBpmRange(id)}>{label}</button>)}
+          </div>
+          <div>
+            <span>Key</span>
+            <select id="filter-key" aria-label="Key" value={keyPick} onChange={(e) => setKeyPick(e.target.value)}>
+              <option value="all">All keys</option>
+              {CAMELOT_KEYS.map((k) => <option key={k} value={k}>{k}</option>)}
+            </select>
+            <button type="button" id="btn-filter-reset" onClick={resetFilters}>Reset</button>
+          </div>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* EMBEDDED AUTOMIX LIVE CONTROL ROW (When active or toggled)               */}
@@ -1305,9 +1408,9 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
               ) : filteredAndSortedTracks.length === 0 ? (
                 <div className="p-10 text-center text-slate-500 flex flex-col items-center justify-center gap-2">
                   <Music className="w-7 h-7 text-slate-600" />
-                  <span className="font-semibold text-slate-400">No tracks found</span>
+                  <span className="font-semibold text-slate-400">{tracks.length === 0 ? 'Your library is empty' : 'No tracks found'}</span>
                   <span className="text-[11px] text-slate-600">
-                    Try adjusting search filters or drag & drop audio files directly into this window.
+                    {tracks.length === 0 ? 'Add songs with + Files, or drag a folder onto this window.' : 'Try Reset in Filter by, or clear the search box.'}
                   </span>
                 </div>
               ) : (

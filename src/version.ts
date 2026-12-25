@@ -1,0 +1,14 @@
+// The version number lives in package.json
+declare const __APP_VERSION__: string;
+
+export const APP_VERSION = __APP_VERSION__;
+export const REPO_URL = 'https://github.com/Dacosta2408/LAZZYDJ';
+
+export const WHATS_NEW = [
+  'Filter by bar in the library: sort and narrow songs by BPM and key',
+  'Many more keyboard shortcuts',
+  'Redesigned Settings with MIDI controller, updates and About pages',
+  'Automix: mixes start on the bar, keys can be matched, choices are remembered',
+  'Built-in stem separation (vocals, drums, bass, melody)',
+  'Demo songs removed: the library holds only your music',
+];

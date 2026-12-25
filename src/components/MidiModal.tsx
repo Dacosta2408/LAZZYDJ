@@ -27,6 +27,7 @@ interface MidiModalProps {
   onStartLearn: (action: MidiAction) => void;
   onCancelLearn: () => void;
   onResetMappings: () => void;
+  embedded?: boolean;
 }
 
 const ACTION_GROUPS: { group: string; actions: { action: MidiAction; label: string; icon: string }[] }[] = [
@@ -100,14 +101,15 @@ export const MidiModal: React.FC<MidiModalProps> = ({
   onStartLearn,
   onCancelLearn,
   onResetMappings,
+  embedded = false,
 }) => {
   const [activeTab, setActiveTab] = useState<'mappings' | 'devices' | 'logs'>('mappings');
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 font-mono select-none">
-      <div className="bg-[#10131a] border border-slate-700 w-full max-w-3xl rounded-xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden">
+    <div className={embedded ? 'st-midi' : 'fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 font-mono select-none'}>
+      <div className={`bg-[#10131a] border border-slate-700 w-full rounded-xl shadow-2xl flex flex-col overflow-hidden ${embedded ? 'h-full' : 'max-w-3xl max-h-[85vh]'}`}>
         {/* Header */}
         <div className="p-3 bg-[#141822] border-b border-slate-700/80 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -134,12 +136,14 @@ export const MidiModal: React.FC<MidiModalProps> = ({
                 Connect Controller
               </button>
             )}
+            {!embedded && (
             <button
               onClick={onClose}
               className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
+            )}
           </div>
         </div>
 

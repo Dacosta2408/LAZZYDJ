@@ -6,7 +6,7 @@ import { fileSignature, loadStoredTracks, saveStoredTrack, updateStoredTrack, re
 import { canLoadAudio, ensureAudio, forgetAudio, holdAudio, markStored } from './audio/audioCache';
 import { ImportItem, TRACK_DRAG_TYPE, isAudioFile, itemsFromDrop, toImportItems } from './utils/importFiles';
 import { FitPane } from './components/FitPane';
-import { getInitialDemoTracks } from './audio/synthesizer';
+import { shortcutBlocked } from './utils/shortcuts';
 import { TitleBar } from './components/TitleBar';
 import { WaveformDisplay } from './components/WaveformDisplay';
 import { Deck } from './components/Deck';
@@ -18,12 +18,10 @@ import { LibraryManager } from './components/LibraryManager';
 import { isFolder, isInside } from './components/library/CrateTree';
 import { removeStems } from './utils/stems';
 import { MiniTransitionMode, MiniAutomixState } from './components/MiniController';
-import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { generateSmartRandomQueue } from './utils/smartAutomixQueue';
 import { useAutomix } from './hooks/useAutomix';
 import { useMidiController } from './hooks/useMidiController';
-import { MidiModal } from './components/MidiModal';
-import { SettingsModal } from './components/SettingsModal';
+import { SettingsModal, SettingsPage } from './components/SettingsModal';
 import { matchesSmart } from './utils/smartCrate';
 import { Backup, makeBackup, readBackup } from './utils/backup';
 import { Settings, getSettings, updateSettings, useSettings } from './utils/settings';
@@ -158,7 +156,7 @@ export default function App() {
   const [libraryReady, setLibraryReady] = useState(false);
   const deckRequestRef = useRef<Record<string, number>>({});
   const [droppedLoad, setDroppedLoad] = useState<{ deckId: 'A' | 'B' | 'C' | 'D'; track: Track; n: number } | null>(null);
-  const [isMidiModalOpen, setIsMidiModalOpen] = useState(false);
+  const [settingsPage, setSettingsPage] = useState<SettingsPage>('sound');
 
   // Master Stereo Output VU & Clipping Meter
   const [masterVu, setMasterVu] = useState<{ left: number; right: number; isClipping: boolean }>({
@@ -226,34 +224,15 @@ export default function App() {
     }
   }, [deckA, deckB, deckC, deckD]);
 
-  // Initialize engine & load studio demo tracks
+  // Initialize the engine. The library holds only the songs the user adds.
   useEffect(() => {
     audioEngine.init();
-    const ctx = audioEngine.getContext();
-    const demoTracks = getInitialDemoTracks(ctx);
-
-    setTracks(demoTracks);
-
-    const initialPlaylists: Playlist[] = [
-      { id: 'pl-all', name: 'All Audio', tracks: demoTracks, iconType: 'all' },
-      { id: 'pl-main', name: 'Main Stage Tech', tracks: [demoTracks[0], demoTracks[1], demoTracks[2]], color: '#06b6d4', isCustom: true },
+    setPlaylists([
+      { id: 'pl-all', name: 'All Audio', tracks: [], iconType: 'all' },
       { id: 'pl-smart-house', name: 'House & Electro (124-128)', tracks: [], iconType: 'smart', isCustom: true, smartCriteria: { bpmEnabled: true, minBpm: 124, maxBpm: 128 } },
       { id: 'pl-smart-melodic', name: 'Camelot Keys (8A / 8B)', tracks: [], iconType: 'smart', isCustom: true, smartCriteria: { keyEnabled: true, camelotKeys: ['8A', '8B'] } },
-      { id: 'pl-dnb', name: 'Fast Bass & DnB', tracks: [demoTracks[4], demoTracks[3]], color: '#ec4899', isCustom: true },
       { id: 'pl-local', name: 'Hard Drive Imported', tracks: [], color: '#f59e0b', isCustom: true },
-    ];
-    setPlaylists(initialPlaylists);
-
-    // Pre-load Decks A, B, C, D
-    const trackA = demoTracks[0];
-    const trackB = demoTracks[1];
-    const trackC = demoTracks[2] || demoTracks[0];
-    const trackD = demoTracks[3] || demoTracks[1];
-
-    audioEngine.loadTrack('A', trackA);
-    audioEngine.loadTrack('B', trackB);
-    audioEngine.loadTrack('C', trackC);
-    audioEngine.loadTrack('D', trackD);
+    ]);
 
     const lat = audioEngine.getLatencyInfo();
     setLatencyStats({
@@ -634,7 +613,8 @@ export default function App() {
           const byId = new Map(all.map((t) => [t.id, t]));
           return [
             ...prev.filter((p) => p.id === 'pl-all' || (!complete && !crates.some((c) => c.id === p.id))),
-            ...crates.map(({ trackIds, ...crate }) => ({
+            // The old demo crates are dropped unless they hold your own songs
+            ...crates.filter((c) => !(((c.id === 'pl-main' && c.name === 'Main Stage Tech') || (c.id === 'pl-dnb' && c.name === 'Fast Bass & DnB')) && !c.trackIds.some((id) => byId.has(id)))).map(({ trackIds, ...crate }) => ({
               ...crate,
               isCustom: true,
               tracks: trackIds.map((id) => byId.get(id)).filter((t): t is Track => !!t),
@@ -1041,24 +1021,48 @@ export default function App() {
     [handleLeaveAutomix, startAutomixSession]
   );
 
-  // Global Automix keyboard shortcuts
-  useKeyboardShortcuts(
-    {
-      onTogglePlayPause: () => {
+  // Keyboard shortcuts (the list is in utils/shortcuts.ts)
+  const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  shortcutRef.current = (e: KeyboardEvent) => {
+    if (e.key === 'F1') {
+      e.preventDefault();
+      setSettingsPage('keyboard');
+      setIsSettingsOpen(true);
+      return;
+    }
+    if (shortcutBlocked(e)) return;
+    const onDeck = (deckId: DeckId, action: (id: DeckId) => void) => () => { if (getDeckState(deckId).track) action(deckId); };
+    const fade = (position: number) => setCrossfader(Math.max(-1, Math.min(1, position)));
+    const volume = (change: number) => setMasterVolume((v) => Math.round(Math.max(0, Math.min(1, v + change)) * 100) / 100);
+    const modes: MiniTransitionMode[] = ['Smooth', 'Cut', 'Mashup', 'Echo'];
+    const actions: Record<string, () => void> = {
+      q: onDeck('A', handlePlayPause), w: onDeck('A', handleCue), e: onDeck('A', handleSync),
+      i: onDeck('B', handlePlayPause), o: onDeck('B', handleCue), p: onDeck('B', handleSync),
+      ',': () => fade(crossfader - 0.1), '.': () => fade(crossfader + 0.1), '/': () => fade(0),
+      '-': () => volume(-0.05), '=': () => volume(0.05),
+      ' ': () => {
         if (miniAutomixState.isActive && !miniAutomixState.isPaused) handleMiniPause();
         else handleMiniResume();
       },
-      onSkipNext: handleMiniSkip,
-      onSelectMode: (index) => {
-        const modes: MiniTransitionMode[] = ['Smooth', 'Cut', 'Mashup', 'Echo'];
-        if (index >= 0 && index < modes.length) {
-          handleMiniTransitionModeChange(modes[index]);
-        }
-      },
-      onToggleMiniController: () => setShowMiniController((prev) => !prev),
-    },
-    { enabled: true }
-  );
+      arrowright: handleMiniSkip,
+      m: () => setShowMiniController((prev) => !prev),
+      f2: () => handleSelectWorkspaceMode('two-deck'),
+      f3: () => handleSelectWorkspaceMode('four-deck'),
+      f4: () => handleSelectWorkspaceMode('automix'),
+      l: () => setIsLibraryMaximized((prev) => !prev),
+    };
+    modes.forEach((mode, index) => { actions[String(index + 1)] = () => handleMiniTransitionModeChange(mode); });
+    const action = actions[e.key.toLowerCase()];
+    if (!action) return;
+    e.preventDefault();
+    // Holding a key down only repeats the crossfader and volume
+    if (!e.repeat || [',', '.', '-', '='].includes(e.key)) action();
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => shortcutRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const renderDeck = (deck: DeckState, mirrored: boolean) => {
     const id = deck.deckId;
@@ -1218,8 +1222,8 @@ export default function App() {
           masterVu={masterVu}
           isAutomixActive={automixHook.state !== 'IDLE'}
           onStopAutomix={handleStopAndReturn}
-          onOpenMidiModal={() => setIsMidiModalOpen(true)}
-          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenMidiModal={() => { setSettingsPage('midi'); setIsSettingsOpen(true); }}
+          onOpenSettings={() => { setSettingsPage('sound'); setIsSettingsOpen(true); }}
           midiDeviceCount={midi.devices.length}
           isMidiConnected={midi.isEnabled}
         />
@@ -1417,6 +1421,9 @@ export default function App() {
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={closeSettings}
+        page={settingsPage}
+        onPage={setSettingsPage}
+        midi={midi}
         automixConfig={automixHook.config}
         onAutomixChange={handleAutomixSetting}
         onResetLayout={() => {
@@ -1426,22 +1433,6 @@ export default function App() {
         }}
       />
 
-      {/* 5. Web MIDI API Controller Modal & Learning Console */}
-      <MidiModal
-        isOpen={isMidiModalOpen}
-        onClose={() => setIsMidiModalOpen(false)}
-        isSupported={midi.isSupported}
-        isEnabled={midi.isEnabled}
-        devices={midi.devices}
-        mappings={midi.mappings}
-        activeLearnAction={midi.activeLearnAction}
-        lastActivity={midi.lastActivity}
-        midiLogs={midi.midiLogs}
-        onConnect={midi.connectMidi}
-        onStartLearn={midi.startLearn}
-        onCancelLearn={midi.cancelLearn}
-        onResetMappings={midi.resetMappings}
-      />
     </div>
   );
 }

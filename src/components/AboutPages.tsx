@@ -1,0 +1,118 @@
+// The Updates and About pages of the Settings window
+import React, { useState } from 'react';
+import licenseText from '../../LICENSE?raw';
+import { APP_VERSION, REPO_URL, WHATS_NEW } from '../version';
+
+const openLink = (url: string) => {
+  const bridge = (window as unknown as { lazydj?: { openExternal?: (u: string) => void } }).lazydj;
+  if (bridge?.openExternal) bridge.openExternal(url);
+  else window.open(url, '_blank', 'noopener');
+};
+
+/** True when version a is higher than version b */
+const newer = (a: string, b: string) => {
+  const x = a.split('.').map(Number);
+  const y = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  }
+  return false;
+};
+
+export const UpdatesPage: React.FC = () => {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [download, setDownload] = useState('');
+
+  const check = async () => {
+    setBusy(true);
+    setMessage('Checking...');
+    setDownload('');
+    try {
+      const answer = await fetch(`${REPO_URL.replace('github.com', 'api.github.com/repos')}/releases/latest`, { cache: 'no-store' });
+      if (answer.status === 404) {
+        setMessage('No public release has been published yet.');
+        return;
+      }
+      if (!answer.ok) throw new Error(String(answer.status));
+      const release = await answer.json();
+      const latest = String(release.tag_name || '').replace(/^v/i, '');
+      if (latest && newer(latest, APP_VERSION)) {
+        setMessage(`Version ${latest} is available.`);
+        setDownload(`${REPO_URL}/releases/latest`);
+      } else {
+        setMessage('You have the latest version.');
+      }
+    } catch {
+      setMessage('Could not check. Make sure this computer is online and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <section className="st-card">
+        <h3>Check for updates</h3>
+        <p>You are using LAZZYDJ version <b>{APP_VERSION}</b>.</p>
+        <div className="st-choices">
+          <button id="btn-check-updates" type="button" className="dk-btn dk-on" disabled={busy} onClick={check}>Check for updates</button>
+          {download && <button type="button" className="dk-btn" onClick={() => openLink(download)}>Open download page</button>}
+        </div>
+        <p role="status">{message}</p>
+      </section>
+      <section className="st-card">
+        <h3>New in {APP_VERSION}</h3>
+        <ul>{WHATS_NEW.map((line) => <li key={line}>{line}</li>)}</ul>
+      </section>
+    </>
+  );
+};
+
+const CREDITS: Array<[string, string]> = [
+  ['SCNet stem model by starrytong', 'MIT'],
+  ['SCNet ONNX export by ossia-music', 'MIT'],
+  ['Demucs by Meta, demucs-web', 'MIT'],
+  ['ONNX Runtime by Microsoft', 'MIT'],
+  ['Signalsmith Stretch (key lock)', 'MIT'],
+  ['React, Motion', 'MIT'],
+  ['Lucide icons', 'ISC'],
+  ['Electron, Vite, Tailwind CSS', 'MIT'],
+  ['Plus Jakarta Sans, JetBrains Mono fonts', 'OFL'],
+];
+
+export const AboutPage: React.FC = () => (
+  <>
+    <section className="st-card st-hero">
+      <img src="./icon.png" alt="" />
+      <div>
+        <strong>LAZZYDJ</strong>
+        <span>Version {APP_VERSION}</span>
+        <p>Your own music, mixed for you. LAZZYDJ is an auto DJ for Windows that works with or without a controller.</p>
+      </div>
+    </section>
+    <section className="st-card">
+      <h3>Created by</h3>
+      <div className="st-creator"><b>David Acosta</b><span>Creator, Founder and Chief Groove Architect</span></div>
+      <div className="st-creator"><b>Perplexity Computer</b><span>AI Co-Pilot and Resident Beatmatch Engineer</span></div>
+    </section>
+    <section className="st-card">
+      <h3>What it does</h3>
+      <ul>
+        <li>Auto Mix builds a set from your songs, matching tempo, bars and keys</li>
+        <li>Two or four decks with sync, key lock, hot cues, loops and effects</li>
+        <li>Splits songs into vocals, drums, bass and melody on your computer</li>
+        <li>Library with crates, smart crates, BPM and key analysis, and backups</li>
+        <li>Recording and MIDI controller support</li>
+      </ul>
+    </section>
+    <section className="st-card">
+      <h3>Credits</h3>
+      {CREDITS.map(([name, license]) => <div className="st-row" key={name}><span>{name}</span><span>{license}</span></div>)}
+    </section>
+    <section className="st-card">
+      <h3>MIT License</h3>
+      <pre className="st-license">{licenseText.split(/\r?\n\r?\n/).map((p) => p.replace(/\r?\n/g, ' ')).join('\n\n')}</pre>
+    </section>
+  </>
+);

@@ -1,20 +1,32 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# LAZZYDJ
 
-# Run and deploy your AI Studio app
+A free, open-source auto DJ for Windows. Add your own music and let Auto Mix build the set, or play it yourself with the decks, the keyboard or a MIDI controller.
 
-This contains everything you need to run your app locally.
+Version 48.2.4
 
-View your app in AI Studio: https://ai.studio/apps/a97174bf-22b8-469b-82c2-2b5decccb2b1
+## Features
 
-## Run Locally
+- Auto Mix with tempo, bar and key matching, stem transitions and effects
+- Two or four decks with sync, key lock, hot cues, loops and recording
+- Stem separation (vocals, drums, bass, melody) that runs on your computer
+- Library with crates, smart crates, BPM and key analysis, filters and backups
+- MIDI controller mapping with Learn
+- Keyboard shortcuts (press F1 in the app)
 
-**Prerequisites:**  Node.js
+## Run it
 
+You need [Node.js](https://nodejs.org).
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+1. `npm install`
+2. Download `scnet.onnx` from [ossia-music/scnet-onnx](https://huggingface.co/ossia-music/scnet-onnx) into the `models` folder (needed for stems, unless it is already there)
+3. `npm run electron:dev`
+
+To build a Windows installer: `npm run electron:build`
+
+## Creators
+
+David Acosta, with Perplexity Computer. See [CREDITS.md](CREDITS.md).
+
+## License
+
+[MIT](LICENSE)

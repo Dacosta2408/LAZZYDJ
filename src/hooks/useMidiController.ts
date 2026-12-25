@@ -31,6 +31,7 @@ export function useMidiController(options: UseMidiControllerOptions = {}) {
   const connectMidi = useCallback(async () => {
     const success = await midiManager.init();
     setIsEnabled(success);
+    if (success) localStorage.setItem('lazzydj.midi', '1');
     setDevices(midiManager.getConnectedDevices());
     return success;
   }, []);
@@ -153,6 +154,11 @@ export function useMidiController(options: UseMidiControllerOptions = {}) {
       unsubActions();
     };
   }, []);
+
+  // Once a controller has been connected, connect again when the app starts
+  useEffect(() => {
+    if (localStorage.getItem('lazzydj.midi') === '1') connectMidi();
+  }, [connectMidi]);
 
   const startLearn = useCallback((action: MidiAction) => {
     setActiveLearnAction(action);

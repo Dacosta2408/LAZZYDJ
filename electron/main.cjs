@@ -77,7 +77,8 @@ const isSpotifyUrl = (value) => {
     return false;
   }
 };
-ipcMain.on('open:external', (event, url) => { if (isSpotifyUrl(url)) shell.openExternal(url); });
+const isProjectUrl = (value) => typeof value === 'string' && /^https:\/\/github\.com\/Dacosta2408\/LAZZYDJ(\/releases(\/latest)?)?$/.test(value);
+ipcMain.on('open:external', (event, url) => { if (isSpotifyUrl(url) || isProjectUrl(url)) shell.openExternal(url); });
 
 // Spotify sends the sign-in answer back to this computer only
 let waiting = null;
