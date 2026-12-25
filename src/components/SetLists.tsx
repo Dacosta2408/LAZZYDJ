@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Play, Trash2 } from 'lucide-react';
+import { prepareStems } from '../utils/stems';
 import { addSetList, loadSetLists, SetList, storeSetLists } from '../utils/setLists';
 import { Track } from '../types';
 
@@ -57,6 +58,7 @@ export const SetLists: React.FC<SetListsProps> = ({ current, library, onPlay, on
                   <span title={songs.map((t) => t.title).join('\n')}>{songs.length} songs{missing ? `, ${missing} no longer in the library` : ''}</span>
                 </div>
                 <button type="button" className="dk-btn" disabled={!songs.length} onClick={() => { onPlay(songs); onClose(); }}><Play />Play</button>
+                <button type="button" className="dk-btn" disabled={!songs.length} title="Split these songs ahead of time" onClick={() => { prepareStems(songs); setNote(`Preparing stems for "${list.name}".`); }}>Prepare stems</button>
                 <button type="button" className="dk-btn" title={`Delete ${list.name}`} aria-label={`Delete ${list.name}`} onClick={() => { if (window.confirm(`Delete the set list "${list.name}"? Your songs stay in the library.`)) change(lists.filter((s) => s.id !== list.id)); }}><Trash2 /></button>
               </div>
             );

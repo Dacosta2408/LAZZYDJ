@@ -1,5 +1,13 @@
 # Changelog
 
+## 48.5.0 (2026-12-24)
+
+- Stems Prepare crate: drop songs in to split them ahead of time
+- Setting to prepare stems when a song is loaded
+- Acapella, Instrumental and Echo Out buttons on each deck
+- Controller buttons for all stem actions
+- Prepare stems for a saved set list
+
 ## 48.4.0 (2026-12-24)
 
 - The PC no longer goes to sleep while music is playing

@@ -2,7 +2,7 @@
 
 A free, open-source auto DJ for Windows. Add your own music and let Auto Mix build the set, or play it yourself with the decks, the keyboard or a MIDI controller.
 
-Version 48.4.0
+Version 48.5.0
 
 ![LAZZYDJ with two decks and the library](docs/screenshots/decks.png)
 
@@ -13,6 +13,7 @@ Version 48.4.0
 - Auto Mix with tempo, bar and key matching, stem transitions and effects
 - Two or four decks with sync, key lock, hot cues, loops and recording
 - Stem separation (vocals, drums, bass, melody) that runs on your computer
+- Stems Prepare crate, optional stems on load, and one-press Acapella, Instrumental and vocal Echo Out
 - Library with crates, smart crates, BPM and key analysis, filters and backups
 - MIDI controller mapping with Learn, including hot cues, loops and effects
 - Saved Auto Mix set lists, and BPM and key you can correct by hand

@@ -11,6 +11,9 @@ type DeckId = 'A' | 'B' | 'C' | 'D';
 
 const MAX_BYTES = 20e9; // oldest stems are removed past this
 const RATE = 44100;
+/** The built-in crate whose songs are split ahead of time */
+export const STEMS_CRATE = 'pl-stems';
+export type StemAction = StemName | 'acapella' | 'instrumental' | 'vocalEcho' | 'all';
 
 interface State {
   saved: Record<string, number>; // track id -> bytes
@@ -30,7 +33,8 @@ const update = (change: Partial<State>) => {
 export const useStems = () => useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => state);
 
 const meta = () => stemStore<StemMeta[]>(['meta'], 'readonly', (tx) => tx.objectStore('meta').getAll());
-meta()
+// Which songs already have stems must be known before any are queued
+const ready = meta()
   .then((all) => update({ saved: Object.fromEntries(all.map((m) => [m.id, m.bytes])) }))
   .catch((err) => console.error('Could not open the saved stems:', err));
 
@@ -73,6 +77,7 @@ const hasModel = () => stemStore<number>(['model'], 'readonly', (tx) => tx.objec
 
 /** Queues songs for stem separation. Asks first if the model still has to be downloaded. */
 export async function prepareStems(tracks: Track[], soon = false) {
+  await ready;
   const todo = tracks.filter((t) => !state.saved[t.id] && (soon || !state.queue.includes(t.id)));
   if (!todo.length) return;
   if (!desktop && !state.queue.length && !(await hasModel()) && !window.confirm('Stems needs a one-time download of about 172 MB. Download it now?')) return;
@@ -86,6 +91,18 @@ export async function prepareStems(tracks: Track[], soon = false) {
     : [...state.queue, ...ids.filter((id) => !state.queue.includes(id))];
   update({ queue, error: null });
   if (idle) next();
+}
+
+let kept = new Set<string>();
+/** Songs in Stems Prepare are never removed to make room */
+export const keepStems = (ids: string[]) => { kept = new Set(ids); };
+
+/** Takes songs out of the waiting line. The one being worked on is finished */
+export function unqueueStems(ids: string[]) {
+  const gone = new Set(ids.filter((id) => id !== state.queue[0]));
+  if (!state.queue.some((id) => gone.has(id))) return;
+  gone.forEach((id) => waiting.delete(id));
+  update({ queue: state.queue.filter((id) => !gone.has(id)) });
 }
 
 export function cancelStems() {
@@ -166,9 +183,11 @@ async function save(id: string, channels: Int16Array[]) {
   const bytes = channels.reduce((sum, c) => sum + c.byteLength, 0);
   const old = (await meta()).sort((a, b) => a.date - b.date);
   let total = old.reduce((sum, m) => sum + m.bytes, bytes);
+  if (old.reduce((sum, m) => sum + (kept.has(m.id) ? m.bytes : 0), bytes) > MAX_BYTES) throw new Error('Stem storage is full.');
   const saved = { ...state.saved };
   for (const m of old) {
     if (total <= MAX_BYTES) break;
+    if (kept.has(m.id)) continue;
     await removeStems(m.id);
     delete saved[m.id];
     total -= m.bytes;
@@ -231,5 +250,24 @@ export async function toggleStem(deck: DeckId, trackId: string, name: StemName) 
   if (!audioEngine.hasStems(deck, trackId)) return;
   const on = audioEngine.getStemsOn(deck, trackId);
   audioEngine.setStemOn(deck, STEM_NAMES.indexOf(name), !on[STEM_NAMES.indexOf(name)]);
+  update({ version: state.version + 1 });
+}
+
+/** One press for the buttons on a deck and on a controller. A song without stems is prepared first */
+export async function stemAction(deck: DeckId, action: StemAction) {
+  const track = audioEngine.getDeck(deck).track;
+  if (!track) return;
+  await ready;
+  if (!state.saved[track.id]) return prepareStems([track], true);
+  if (action !== 'acapella' && action !== 'instrumental' && action !== 'vocalEcho' && action !== 'all') return toggleStem(deck, track.id, action);
+  await loadStems(deck, track.id);
+  if (!audioEngine.hasStems(deck, track.id)) return;
+  if (action === 'vocalEcho') audioEngine.vocalEcho(deck);
+  else {
+    const want = STEM_NAMES.map((name) => action === 'all' || (name === 'vocals') === (action === 'acapella'));
+    // Pressing the same button again brings the whole song back
+    const same = audioEngine.getStemsOn(deck, track.id).every((on, i) => on === want[i]);
+    audioEngine.setStemsOn(deck, same ? [true, true, true, true] : want);
+  }
   update({ version: state.version + 1 });
 }

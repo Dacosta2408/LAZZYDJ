@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { midiManager } from '../audio/midiManager';
+import type { StemAction } from '../utils/stems';
 import { MidiAction, MidiMapping, MidiDeviceInfo } from '../types';
 
 export interface UseMidiControllerOptions {
@@ -17,6 +18,7 @@ export interface UseMidiControllerOptions {
   onDeckHotCue?: (deckId: 'A' | 'B' | 'C' | 'D', index: number) => void;
   onDeckLoop?: (deckId: 'A' | 'B' | 'C' | 'D', change: 'toggle' | 'half' | 'double') => void;
   onEffect?: (name: string) => void;
+  onDeckStem?: (deckId: 'A' | 'B' | 'C' | 'D', action: StemAction) => void;
 }
 
 export function useMidiController(options: UseMidiControllerOptions = {}) {
@@ -60,6 +62,12 @@ export function useMidiController(options: UseMidiControllerOptions = {}) {
         const deckId = pad[1] as 'A' | 'B' | 'C' | 'D';
         if (pad[3]) opts.onDeckHotCue?.(deckId, Number(pad[3]) - 1);
         else opts.onDeckLoop?.(deckId, pad[2] === 'loop' ? 'toggle' : pad[2] === 'loopHalf' ? 'half' : 'double');
+        return;
+      }
+      const stem = /^deck([ABCD])\.(stemVocals|stemDrums|stemBass|stemMelody|acapella|instrumental|vocalEcho|stemsAll)$/.exec(action);
+      if (stem) {
+        const names: Record<string, StemAction> = { stemVocals: 'vocals', stemDrums: 'drums', stemBass: 'bass', stemMelody: 'other', acapella: 'acapella', instrumental: 'instrumental', vocalEcho: 'vocalEcho', stemsAll: 'all' };
+        opts.onDeckStem?.(stem[1] as 'A' | 'B' | 'C' | 'D', names[stem[2]]);
         return;
       }
       if (action.startsWith('fx.')) {

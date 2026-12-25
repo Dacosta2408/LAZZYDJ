@@ -410,3 +410,12 @@ input.lib-item-name, form.lib-item-name input { background: #0e1422; border-radi
 }
 
 .lz-steps { margin: 0; padding-left: 20px; list-style: decimal; display: flex; flex-direction: column; gap: 10px; line-height: 1.5; }
+
+/* Stem buttons: the four parts, then the one-press choices */
+.dk-stems.is-ready { grid-auto-flow: row; grid-template-columns: repeat(12, 1fr); }
+.dk-stems.is-ready .dk-btn { grid-column: span 3; height: 20px; }
+.dk-stems.is-ready .dk-btn[data-preset] { grid-column: span 4; }
+.dk-grid--four .dk-stems.is-ready .dk-btn { height: 15px; }
+.dk-stems.is-ready .dk-btn[data-preset] { letter-spacing: 0; }
+.dk-stems.is-ready .dk-btn[data-preset="instrumental"] { grid-column: span 5; }
+.dk-stems.is-ready .dk-btn[data-preset="vocalEcho"] { grid-column: span 3; }

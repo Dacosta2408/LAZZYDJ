@@ -142,6 +142,7 @@ export type MidiAction =
   | 'mixer.crossfader'
   | 'automix.start' | 'automix.pauseResume' | 'automix.stop' | 'automix.skip'
   | `deck${'A' | 'B' | 'C' | 'D'}.${'hotcue1' | 'hotcue2' | 'hotcue3' | 'hotcue4' | 'loop' | 'loopHalf' | 'loopDouble'}`
+  | `deck${'A' | 'B' | 'C' | 'D'}.${'stemVocals' | 'stemDrums' | 'stemBass' | 'stemMelody' | 'acapella' | 'instrumental' | 'vocalEcho' | 'stemsAll'}`
   | `fx.${string}`;
 
 export interface MidiMapping {

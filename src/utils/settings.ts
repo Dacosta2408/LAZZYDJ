@@ -12,6 +12,7 @@ export interface Settings {
   askBeforeClose: boolean;
   autoEffects: boolean; // random effect during Auto Mix transitions
   effectsOff: string[]; // effects switched off in Settings
+  stemsOnLoad: boolean; // split a song as soon as it goes on a deck
   autoGain: boolean; // play every song about as loud
   queueEnd: 'repeat' | 'library' | 'stop'; // what Auto Mix does after the last song in its list
   previewOutputId: string; // sound output for song previews; '' plays them with the mix
@@ -28,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   askBeforeClose: true,
   autoEffects: false,
   effectsOff: [],
+  stemsOnLoad: false,
   autoGain: true,
   queueEnd: 'repeat',
   previewOutputId: '',

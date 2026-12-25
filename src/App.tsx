@@ -16,7 +16,7 @@ import { loadCues, makeHotCue, saveCues } from './utils/cueStore';
 import { beatPhase, gridFor } from './audio/beatGrid';
 import { LibraryManager } from './components/LibraryManager';
 import { isFolder, isInside } from './components/library/CrateTree';
-import { removeStems } from './utils/stems';
+import { keepStems, prepareStems, removeStems, stemAction, STEMS_CRATE, unqueueStems } from './utils/stems';
 import { MiniTransitionMode, MiniAutomixState } from './components/MiniController';
 import { generateSmartRandomQueue } from './utils/smartAutomixQueue';
 import { useAutomix } from './hooks/useAutomix';
@@ -806,6 +806,7 @@ export default function App() {
   }, []);
 
   const handleDeletePlaylist = useCallback((id: string) => {
+    if (id === STEMS_CRATE) return;
     setPlaylists((prev) => {
       const gone = prev.find((p) => p.id === id);
       return prev.filter((p) => p.id !== id).map((p) => (p.parentId === id ? { ...p, parentId: gone?.parentId } : p));
@@ -1031,6 +1032,7 @@ export default function App() {
       if (audioEngine.getDeck(deckId).loop) handleSetLoopLength(deckId, length);
       else setDeckState(deckId, (d) => ({ ...d, loopLength: length }));
     },
+    onDeckStem: (deck, action) => { stemAction(deck, action).catch((err) => console.error('Could not use the stems:', err)); },
     onEffect: (name) => {
       if (name === 'off') return allEffectsOff();
       if (getSettings().effectsOff.includes(name as FxName)) return;
@@ -1045,6 +1047,40 @@ export default function App() {
   useEffect(() => {
     (window as unknown as { lazydj?: { keepAwake?: (on: boolean) => void } }).lazydj?.keepAwake?.(musicOn);
   }, [musicOn]);
+
+  // Stems Prepare is always there, just under the whole library
+  useEffect(() => {
+    if (!libraryReady || playlists.some((p) => p.id === STEMS_CRATE)) return;
+    const crate: Playlist = { id: STEMS_CRATE, name: 'Stems Prepare', tracks: [], isCustom: true, iconType: 'crate', color: '#a855f7' };
+    setPlaylists((prev) => (prev.some((p) => p.id === STEMS_CRATE) ? prev : [...prev.slice(0, 1), crate, ...prev.slice(1)]));
+  }, [libraryReady, playlists]);
+
+  // Songs put in Stems Prepare are split ahead of time
+  const stemCrate = playlists.find((p) => p.id === STEMS_CRATE)?.tracks;
+  const stemCrateKey = stemCrate?.map((t) => t.id).join() ?? '';
+  const stemAsked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!libraryReady) return;
+    const songs = stemCrate ?? [];
+    const ids = new Set<string>(songs.map((t) => t.id));
+    keepStems([...ids]);
+    unqueueStems([...stemAsked.current].filter((id) => !ids.has(id)));
+    const fresh = songs.filter((t) => !stemAsked.current.has(t.id));
+    stemAsked.current = ids;
+    prepareStems(fresh);
+  }, [libraryReady, stemCrateKey]);
+
+  // Optional: split each song as it goes on a deck
+  const { stemsOnLoad } = useSettings();
+  const stemLoaded = useRef<Record<string, string>>({});
+  useEffect(() => {
+    if (!stemsOnLoad) { stemLoaded.current = {}; return; }
+    [deckA, deckB, deckC, deckD].forEach((deck, i) => {
+      if (!deck.track || stemLoaded.current[i] === deck.track.id) return;
+      stemLoaded.current[i] = deck.track.id;
+      prepareStems([deck.track], true);
+    });
+  }, [stemsOnLoad, deckA.track?.id, deckB.track?.id, deckC.track?.id, deckD.track?.id]);
 
   // Workspace Mode Selector Handler (2 Deck, 4 Deck, Automix)
   // Ensures Automix is strictly and idempotently stopped when leaving Automix mode

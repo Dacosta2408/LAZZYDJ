@@ -5,6 +5,8 @@ export const APP_VERSION = __APP_VERSION__;
 export const REPO_URL = 'https://github.com/Dacosta2408/LAZZYDJ';
 
 export const WHATS_NEW = [
+  'Stems Prepare crate, and stems on load if you want it',
+  'Acapella, Instrumental and Echo Out buttons, also on your controller',
   'Your PC stays awake while music plays',
   'Quick start guide for first-time users',
   'PC requirements listed on the About page',

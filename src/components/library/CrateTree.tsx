@@ -1,5 +1,6 @@
 // Folders and crates on the left of the library. Folders hold crates; crates hold songs.
 import React, { useEffect, useState } from 'react';
+import { STEMS_CRATE } from '../../utils/stems';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Folder, FolderInput, FolderPlus, HardDrive, History, Layers, ListMusic, MoreHorizontal, Music, Pencil, Plus, Trash2, Upload, Waves, Zap } from 'lucide-react';
 import { Playlist } from '../../types';
@@ -109,13 +110,13 @@ export const CrateTree: React.FC<Props> = (props) => {
           className={`lt-row ${selected ? 'is-on' : ''} ${over === p.id ? 'is-over' : ''}`}
           style={{ paddingLeft: 6 + depth * 14 }}
           data-crate={p.name}
-          draggable={renaming?.id !== p.id}
+          draggable={renaming?.id !== p.id && p.id !== STEMS_CRATE}
           onDragStart={(e) => { e.dataTransfer.setData(CRATE_TYPE, p.id); e.dataTransfer.effectAllowed = 'move'; }}
           onDragOver={(e) => dragOver(e, p.id, folder, !folder && !p.smartCriteria)}
           onDragLeave={() => setOver(null)}
           onDrop={(e) => drop(e, p)}
           onClick={() => open(p.id)}
-          onContextMenu={(e) => { e.preventDefault(); setMenu({ id: p.id, x: e.clientX, y: e.clientY }); }}
+          onContextMenu={(e) => { e.preventDefault(); if (p.id !== STEMS_CRATE) setMenu({ id: p.id, x: e.clientX, y: e.clientY }); }}
         >
           {folder ? (
             <button type="button" className="lt-twist" aria-label={shut ? 'Open folder' : 'Close folder'} onClick={(e) => { e.stopPropagation(); setClosed((c) => { const next = new Set(c); if (!next.delete(p.id)) next.add(p.id); return next; }); }}>
@@ -137,7 +138,7 @@ export const CrateTree: React.FC<Props> = (props) => {
             <button type="button" className="lt-name">{p.name}</button>
           )}
           <span className="lt-count">{p.tracks.length}</span>
-          <button type="button" className="lt-more" aria-label={`Manage ${p.name}`} title="Manage" onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenu(menu?.id === p.id ? null : { id: p.id, x: r.right, y: r.bottom }); }}><MoreHorizontal /></button>
+          {p.id !== STEMS_CRATE && <button type="button" className="lt-more" aria-label={`Manage ${p.name}`} title="Manage" onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenu(menu?.id === p.id ? null : { id: p.id, x: r.right, y: r.bottom }); }}><MoreHorizontal /></button>}
         </div>
         {folder && !shut && childrenOf(p.id).map((child) => row(child, depth + 1))}
       </React.Fragment>

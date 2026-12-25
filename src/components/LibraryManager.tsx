@@ -9,7 +9,7 @@ import { CrateTree, isFolder, LibraryView } from './library/CrateTree';
 import { DjFxManager } from './library/DjFxManager';
 import { SpotifyPane } from './library/SpotifyPane';
 import type { FxDeck } from '../utils/djfx';
-import { prepareStems, useStems } from '../utils/stems';
+import { prepareStems, STEMS_CRATE, useStems } from '../utils/stems';
 import { SmartCrateModal } from './library/SmartCrateModal';
 import { SeratoPreparePane } from './library/SeratoPreparePane';
 import { SeratoHistoryPane, HistoryItem } from './library/SeratoHistoryPane';
@@ -1284,8 +1284,9 @@ export const LibraryManager: React.FC<LibraryManagerProps> = ({
             ) : openCrate ? (
               <div className="lib-actions" id="crate-bar">
                 <strong>{openCrate.name}</strong>
-                <span className="lib-muted">{isFolder(openCrate) ? 'Folder: every song in the crates inside' : openCrate.smartCriteria ? 'Smart crate: fills itself' : 'Tick songs to move or remove them'}</span>
+                <span className="lib-muted">{openCrate.id === STEMS_CRATE ? `${openCrate.tracks.filter((t) => stems.saved[t.id]).length} of ${openCrate.tracks.length} songs have stems. Drop songs here before you play.` : isFolder(openCrate) ? 'Folder: every song in the crates inside' : openCrate.smartCriteria ? 'Smart crate: fills itself' : 'Tick songs to move or remove them'}</span>
                 <span className="lib-spacer" />
+                {openCrate.id === STEMS_CRATE && openCrate.tracks.some((t) => !stems.saved[t.id] && !stems.queue.includes(t.id)) && <button type="button" id="btn-stems-now" className="lib-key lib-key--go" onClick={() => prepareStems(openCrate.tracks)}>Prepare now</button>}
                 {editable && <button type="button" id="btn-crate-add-songs" className="lib-key lib-key--go" onClick={() => addSongsTo(editable.id)}><Upload className="w-3.5 h-3.5" />Add songs from PC</button>}
               </div>
             ) : null}

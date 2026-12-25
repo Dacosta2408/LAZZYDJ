@@ -133,7 +133,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, a
               <h3>Decks</h3>
             <Choice label="Auto volume (songs equally loud)" value={settings.autoGain} options={ON_OFF} onChange={(autoGain) => { updateSettings({ autoGain }); audioEngine.applyAutoGain(); }} />
             <Choice label="Tempo slider range (%)" value={settings.tempoRange} options={[[8, '8'], [16, '16'], [50, '50']]} onChange={(tempoRange) => updateSettings({ tempoRange })} />
-            <Choice label="Key lock on all decks" value={settings.keyLock} options={ON_OFF} onChange={(keyLock) => updateSettings({ keyLock })} />
+            <Choice label="Prepare stems when a song is loaded" value={settings.stemsOnLoad} options={ON_OFF} onChange={(stemsOnLoad) => updateSettings({ stemsOnLoad })} />
+              <Choice label="Key lock on all decks" value={settings.keyLock} options={ON_OFF} onChange={(keyLock) => updateSettings({ keyLock })} />
             </section>
           </>)}
           {page === 'automix' && (

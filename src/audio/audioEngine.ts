@@ -56,6 +56,7 @@ interface DeckAudioNodes {
   stemMix?: number[] | null; // part levels set by Auto Mix during a transition
   stemInput?: ChannelSplitterNode;
   stemGains?: GainNode[];
+  stemPairs?: ChannelMergerNode[];
 
   // Auto volume, ahead of the EQ
   trim: GainNode;
@@ -681,12 +682,14 @@ class AudioEngine {
     const ctx = this.ctx!;
     if (!deck.stemInput) {
       const input = ctx.createChannelSplitter(8);
+      deck.stemPairs = [];
       deck.stemGains = [0, 1, 2, 3].map((stem) => {
         const pair = ctx.createChannelMerger(2);
         const gain = ctx.createGain();
         input.connect(pair, stem * 2, 0);
         input.connect(pair, stem * 2 + 1, 1);
         pair.connect(gain);
+        deck.stemPairs!.push(pair);
         gain.connect(deck.timeStretchNode);
         return gain;
       });
@@ -702,6 +705,37 @@ class AudioEngine {
   public setStemOn(deckId: 'A' | 'B' | 'C' | 'D', stem: number, on: boolean) {
     const deck = this.getDeck(deckId);
     this.changeStems(deckId, () => { deck.stemOn = deck.stemOn!.map((value, i) => (i === stem ? on : value)); });
+  }
+
+  public setStemsOn(deckId: 'A' | 'B' | 'C' | 'D', on: boolean[]) {
+    const deck = this.getDeck(deckId);
+    this.changeStems(deckId, () => { deck.stemOn = [...on]; });
+  }
+
+  /** Mutes the singing and lets the last beat of it echo away */
+  public vocalEcho(deckId: 'A' | 'B' | 'C' | 'D') {
+    const deck = this.getDeck(deckId);
+    const voice = deck.stemPairs?.[3];
+    if (!voice || !deck.stemBuffer || !deck.isPlaying || !deck.stemOn?.[3]) return;
+    const ctx = this.ctx!;
+    const beat = Math.min(2, 60 / ((deck.track?.bpm || 120) * (deck.playbackRate || 1)));
+    const send = ctx.createGain();
+    const delay = ctx.createDelay(2);
+    const again = ctx.createGain();
+    delay.delayTime.value = beat;
+    again.gain.value = 0.55;
+    send.gain.setValueAtTime(1, ctx.currentTime);
+    send.gain.setValueAtTime(0, ctx.currentTime + beat);
+    voice.connect(send);
+    send.connect(delay);
+    delay.connect(deck.timeStretchNode);
+    delay.connect(again);
+    again.connect(delay);
+    this.setStemOn(deckId, 3, false);
+    window.setTimeout(() => {
+      voice.disconnect(send);
+      [send, delay, again].forEach((node) => node.disconnect());
+    }, beat * 9000);
   }
 
   /** Levels for drums, bass, melody and vocals while Auto Mix blends two songs. Null gives the song back */

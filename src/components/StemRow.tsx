@@ -2,7 +2,7 @@
 import React from 'react';
 import { audioEngine } from '../audio/audioEngine';
 import { Track } from '../types';
-import { cancelStems, prepareStems, StemName, toggleStem, useStems } from '../utils/stems';
+import { cancelStems, prepareStems, stemAction, StemName, useStems } from '../utils/stems';
 
 const BUTTONS: { name: StemName; label: string; color: string }[] = [
   { name: 'vocals', label: 'VOCAL', color: '#f472b6' },
@@ -17,17 +17,22 @@ export function StemRow({ deck, track }: { deck: 'A' | 'B' | 'C' | 'D'; track: T
   const place = queue.indexOf(id);
   const row = `deck-${deck.toLowerCase()}-stems`;
 
+  const press = (action: Parameters<typeof stemAction>[1]) => stemAction(deck, action).catch((err) => console.error('Could not use the stems:', err));
+
   if (track && saved[id]) {
     const on = audioEngine.getStemsOn(deck, id);
     const order = ['drums', 'bass', 'other', 'vocals'];
     return (
-      <div id={row} className="dk-stems" role="group" aria-label="Stems">
+      <div id={row} className="dk-stems is-ready" role="group" aria-label="Stems">
         {BUTTONS.map((b) => {
           const live = on[order.indexOf(b.name)];
           return (
-            <button key={b.name} type="button" data-stem={b.name} className={`dk-btn ${live ? 'is-live' : 'is-cut'}`} style={{ '--stem': b.color } as React.CSSProperties} aria-pressed={live} title={live ? `Mute ${b.label.toLowerCase()}` : `Bring ${b.label.toLowerCase()} back`} onClick={() => toggleStem(deck, id, b.name).catch((err) => console.error('Could not use the stems:', err))}>{b.label}</button>
+            <button key={b.name} type="button" data-stem={b.name} className={`dk-btn ${live ? 'is-live' : 'is-cut'}`} style={{ '--stem': b.color } as React.CSSProperties} aria-pressed={live} title={live ? `Mute ${b.label.toLowerCase()}` : `Bring ${b.label.toLowerCase()} back`} onClick={() => press(b.name)}>{b.label}</button>
           );
         })}
+        <button type="button" data-preset="acapella" className={`dk-btn ${on[3] && !on[0] && !on[1] && !on[2] ? 'dk-on' : ''}`} aria-pressed={on[3] && !on[0] && !on[1] && !on[2]} title="Vocals only. Press again for the whole song" onClick={() => press('acapella')}>ACAPELLA</button>
+        <button type="button" data-preset="instrumental" className={`dk-btn ${!on[3] && on[0] && on[1] && on[2] ? 'dk-on' : ''}`} aria-pressed={!on[3] && on[0] && on[1] && on[2]} title="Everything except vocals. Press again for the whole song" onClick={() => press('instrumental')}>INSTRUMENTAL</button>
+        <button type="button" data-preset="vocalEcho" className="dk-btn" title="The vocals echo away (while playing)" onClick={() => press('vocalEcho')}>ECHO OUT</button>
       </div>
     );
   }

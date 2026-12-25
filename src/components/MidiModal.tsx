@@ -97,6 +97,12 @@ const ACTION_GROUPS: { group: string; actions: { action: MidiAction; label: stri
     { action: `deck${deck}.loopDouble`, label: 'Loop Double', icon: 'sync' },
   );
 });
+(['A', 'B', 'C', 'D'] as const).forEach((deck, i) => {
+  ACTION_GROUPS[i].actions.push(
+    ...([['stemVocals', 'Stem: Vocals'], ['stemDrums', 'Stem: Drums'], ['stemBass', 'Stem: Bass'], ['stemMelody', 'Stem: Melody'], ['acapella', 'Acapella'], ['instrumental', 'Instrumental'], ['vocalEcho', 'Vocal Echo Out'], ['stemsAll', 'All Stems Back']] as const)
+      .map(([name, label]) => ({ action: `deck${deck}.${name}` as MidiAction, label, icon: 'fx' })),
+  );
+});
 ACTION_GROUPS.push({
   group: 'Effects',
   actions: [{ name: 'off', label: 'All effects off' }, ...FX_LIST].map((fx) => ({ action: `fx.${fx.name}` as MidiAction, label: fx.label, icon: 'fx' })),
