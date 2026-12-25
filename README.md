@@ -2,7 +2,11 @@
 
 A free, open-source auto DJ for Windows. Add your own music and let Auto Mix build the set, or play it yourself with the decks, the keyboard or a MIDI controller.
 
-Version 48.3.1
+Version 48.4.0
+
+![LAZZYDJ with two decks and the library](docs/screenshots/decks.png)
+
+![Auto Mix playing a set](docs/screenshots/automix.png)
 
 ## Features
 
@@ -13,6 +17,7 @@ Version 48.3.1
 - MIDI controller mapping with Learn, including hot cues, loops and effects
 - Saved Auto Mix set lists, and BPM and key you can correct by hand
 - Keyboard shortcuts (press F1 in the app)
+- A quick start guide, and the PC stays awake while music plays
 
 ## PC requirements
 
@@ -47,7 +52,7 @@ Installed copies update themselves from the GitHub releases page. This works onc
 
 ## Creators
 
-David Acosta, with Nova Cue (AI co-pilot). See [CREDITS.md](CREDITS.md).
+David Acosta, with Audio Waxx Productionz (AI co-pilot). See [CREDITS.md](CREDITS.md).
 
 ## License
 

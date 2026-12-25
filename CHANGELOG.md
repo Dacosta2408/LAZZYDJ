@@ -1,5 +1,12 @@
 # Changelog
 
+## 48.4.0 (2026-12-24)
+
+- The PC no longer goes to sleep while music is playing
+- Quick start guide on first launch, also under Settings, About
+- Screenshots in the README
+- Updated creator credits
+
 ## 48.3.1 (2026-12-24)
 
 - PC requirements in Settings, About and in the README

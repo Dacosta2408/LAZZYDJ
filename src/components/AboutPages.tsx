@@ -1,5 +1,6 @@
 // The Updates and About pages of the Settings window
 import React, { useState } from 'react';
+import { OPEN_QUICK_START } from './QuickStart';
 import licenseText from '../../LICENSE?raw';
 import { APP_VERSION, REPO_URL, WHATS_NEW } from '../version';
 
@@ -126,6 +127,8 @@ const REQUIREMENTS: Array<[string, string, string]> = [
   ['Graphics', 'No graphics card needed', 'DirectX 12 card for faster stems'],
 ];
 
+const showQuickStart = () => window.dispatchEvent(new Event(OPEN_QUICK_START));
+
 export const AboutPage: React.FC = () => (
   <>
     <section className="st-card st-hero">
@@ -134,12 +137,13 @@ export const AboutPage: React.FC = () => (
         <strong>LAZZYDJ</strong>
         <span>Version {APP_VERSION}</span>
         <p>Your own music, mixed for you. LAZZYDJ is an auto DJ for Windows that works with or without a controller.</p>
+        <button id="btn-quick-start" type="button" className="dk-btn" style={{ padding: '4px 12px' }} onClick={showQuickStart}>Show quick start</button>
       </div>
     </section>
     <section className="st-card">
       <h3>Created by</h3>
       <div className="st-creator"><b>David Acosta</b><span>Creator, Founder and Chief Groove Architect</span></div>
-      <div className="st-creator"><b>Nova Cue</b><span>AI Co-Pilot and Resident Beatmatch Engineer</span></div>
+      <div className="st-creator"><b>Audio Waxx Productionz</b><span>AI Co-Pilot and Resident Beatmatch Engineer</span></div>
     </section>
     <section className="st-card">
       <h3>What it does</h3>

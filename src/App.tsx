@@ -24,6 +24,7 @@ import { allEffectsOff, toggleEffect } from './audio/fxControls';
 import type { FxName } from './audio/fxRack';
 import { useMidiController } from './hooks/useMidiController';
 import { SettingsModal, SettingsPage } from './components/SettingsModal';
+import { QuickStart } from './components/QuickStart';
 import { matchesSmart } from './utils/smartCrate';
 import { Backup, makeBackup, readBackup } from './utils/backup';
 import { Settings, getSettings, updateSettings, useSettings } from './utils/settings';
@@ -1039,6 +1040,12 @@ export default function App() {
     },
   });
 
+  // The PC stays awake while music is playing (the screen may still turn off)
+  const musicOn = deckA.isPlaying || deckB.isPlaying || deckC.isPlaying || deckD.isPlaying;
+  useEffect(() => {
+    (window as unknown as { lazydj?: { keepAwake?: (on: boolean) => void } }).lazydj?.keepAwake?.(musicOn);
+  }, [musicOn]);
+
   // Workspace Mode Selector Handler (2 Deck, 4 Deck, Automix)
   // Ensures Automix is strictly and idempotently stopped when leaving Automix mode
   const handleSelectWorkspaceMode = useCallback(
@@ -1457,6 +1464,8 @@ export default function App() {
           />
         </div>
       </div>
+
+      <QuickStart />
 
       <SettingsModal
         isOpen={isSettingsOpen}

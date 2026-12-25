@@ -1,4 +1,4 @@
-﻿const { app, BrowserWindow, ipcMain, session, shell, utilityProcess } = require('electron');
+﻿const { app, BrowserWindow, ipcMain, session, shell, utilityProcess, powerSaveBlocker } = require('electron');
 
 // ONNX Runtime reports usage to Microsoft unless this is set before it loads
 process.env.ORT_DISABLE_TELEMETRY = '1';
@@ -71,6 +71,16 @@ ipcMain.handle('stems:separate', (event, id, left, right, playing) => new Promis
 }));
 ipcMain.on('stems:playing', (event, value) => stemsHost?.postMessage({ type: 'playing', value }));
 ipcMain.on('stems:cancel', stopStems);
+
+// Stops Windows from going to sleep in the middle of a set
+let awake = null;
+ipcMain.on('awake:set', (event, on) => {
+  if (on && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension');
+  if (!on && awake !== null) {
+    powerSaveBlocker.stop(awake);
+    awake = null;
+  }
+});
 
 // Links that may be opened in the normal web browser
 const isSpotifyUrl = (value) => {

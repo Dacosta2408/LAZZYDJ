@@ -3,7 +3,7 @@
 ## Creators
 
 - David Acosta: Creator, Founder and Chief Groove Architect
-- Nova Cue: AI Co-Pilot and Resident Beatmatch Engineer
+- Audio Waxx Productionz: AI Co-Pilot and Resident Beatmatch Engineer
 
 ## Third-party work
 
