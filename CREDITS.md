@@ -3,7 +3,7 @@
 ## Creators
 
 - David Acosta: Creator, Founder and Chief Groove Architect
-- Perplexity Computer: AI Co-Pilot and Resident Beatmatch Engineer
+- Nova Cue: AI Co-Pilot and Resident Beatmatch Engineer
 
 ## Third-party work
 

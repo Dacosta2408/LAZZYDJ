@@ -5,6 +5,8 @@ export const APP_VERSION = __APP_VERSION__;
 export const REPO_URL = 'https://github.com/Dacosta2408/LAZZYDJ';
 
 export const WHATS_NEW = [
+  'PC requirements listed on the About page',
+  'The stem engine no longer sends usage reports to Microsoft',
   'Correct a song\'s BPM and key by hand, or tap the tempo',
   'Save Auto Mix set lists and play them again',
   'Controller buttons for hot cues, loops and effects',

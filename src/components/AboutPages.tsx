@@ -117,6 +117,15 @@ const CREDITS: Array<[string, string]> = [
   ['Plus Jakarta Sans, JetBrains Mono fonts', 'OFL'],
 ];
 
+const REQUIREMENTS: Array<[string, string, string]> = [
+  ['Windows', 'Windows 10 or 11, 64-bit', 'Windows 11'],
+  ['Processor', '4-core Intel or AMD', '6 cores or more'],
+  ['Memory (RAM)', '8 GB', '16 GB'],
+  ['Free disk space', '2 GB, plus room for a copy of your music', 'SSD'],
+  ['Screen', '1366 x 768', '1920 x 1080'],
+  ['Graphics', 'No graphics card needed', 'DirectX 12 card for faster stems'],
+];
+
 export const AboutPage: React.FC = () => (
   <>
     <section className="st-card st-hero">
@@ -130,7 +139,7 @@ export const AboutPage: React.FC = () => (
     <section className="st-card">
       <h3>Created by</h3>
       <div className="st-creator"><b>David Acosta</b><span>Creator, Founder and Chief Groove Architect</span></div>
-      <div className="st-creator"><b>Perplexity Computer</b><span>AI Co-Pilot and Resident Beatmatch Engineer</span></div>
+      <div className="st-creator"><b>Nova Cue</b><span>AI Co-Pilot and Resident Beatmatch Engineer</span></div>
     </section>
     <section className="st-card">
       <h3>What it does</h3>
@@ -141,6 +150,11 @@ export const AboutPage: React.FC = () => (
         <li>Library with crates, smart crates, BPM and key analysis, and backups</li>
         <li>Recording and MIDI controller support</li>
       </ul>
+    </section>
+    <section className="st-card">
+      <h3>PC requirements</h3>
+      {REQUIREMENTS.map(([part, min, best]) => <div className="st-row" key={part}><span>{part}</span><span>{min} (best: {best})</span></div>)}
+      <p>Stems use about 2.3 GB of memory while they work, and took about 2.5 minutes for a 4-minute song on an Intel i7-8700 processor. The minimums are estimates. A MIDI controller is optional, and internet is not needed to mix.</p>
     </section>
     <section className="st-card">
       <h3>Credits</h3>

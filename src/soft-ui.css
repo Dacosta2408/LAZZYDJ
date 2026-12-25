@@ -401,3 +401,10 @@ input.lib-item-name, form.lib-item-name input { background: #0e1422; border-radi
 .lz-cell { cursor: pointer; border-radius: 6px; }
 .lz-cell:hover { box-shadow: var(--soft-key); }
 .lz-edit { min-height: 32px; font-size: 11px; font-weight: 800; cursor: pointer; }
+
+/* Keeps the library filters fully visible on 1366 wide screens */
+@media (max-width: 1500px) {
+  .lib-toolbar select { max-width: 99px; }
+  .lib-toolbar button { padding-left: 6px; padding-right: 6px; }
+  .lib-toolbar > div:nth-child(2) > div.relative { min-width: 80px; }
+}

@@ -1,5 +1,7 @@
 // Stem separation in its own low-priority process, so the screen and the sound are left alone
 const os = require('os');
+// ONNX Runtime reports usage to Microsoft unless this is set before it loads
+process.env.ORT_DISABLE_TELEMETRY = '1';
 const ort = require('onnxruntime-node');
 const { separate } = require('./scnet.cjs');
 

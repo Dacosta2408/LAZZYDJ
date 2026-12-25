@@ -2,7 +2,7 @@
 
 A free, open-source auto DJ for Windows. Add your own music and let Auto Mix build the set, or play it yourself with the decks, the keyboard or a MIDI controller.
 
-Version 48.3.0
+Version 48.3.1
 
 ## Features
 
@@ -13,6 +13,19 @@ Version 48.3.0
 - MIDI controller mapping with Learn, including hot cues, loops and effects
 - Saved Auto Mix set lists, and BPM and key you can correct by hand
 - Keyboard shortcuts (press F1 in the app)
+
+## PC requirements
+
+| | Minimum | Recommended |
+| --- | --- | --- |
+| Windows | Windows 10 or 11, 64-bit | Windows 11 |
+| Processor | 4-core Intel or AMD | 6 cores or more |
+| Memory (RAM) | 8 GB | 16 GB |
+| Free disk space | 2 GB, plus room for a copy of your music | SSD |
+| Screen | 1366 x 768 | 1920 x 1080 |
+| Graphics | No graphics card needed | DirectX 12 card for faster stems |
+
+Stems use about 2.3 GB of memory while they work, and took about 2.5 minutes for a 4-minute song on an Intel i7-8700 processor. The minimums are estimates. A MIDI controller is optional, and internet is not needed to mix.
 
 ## Run it
 
@@ -34,7 +47,7 @@ Installed copies update themselves from the GitHub releases page. This works onc
 
 ## Creators
 
-David Acosta, with Perplexity Computer. See [CREDITS.md](CREDITS.md).
+David Acosta, with Nova Cue (AI co-pilot). See [CREDITS.md](CREDITS.md).
 
 ## License
 

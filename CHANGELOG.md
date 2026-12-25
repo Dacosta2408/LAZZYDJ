@@ -1,5 +1,11 @@
 # Changelog
 
+## 48.3.1 (2026-12-24)
+
+- PC requirements in Settings, About and in the README
+- Turned off ONNX Runtime's usage reporting to Microsoft in the stem engine
+- Updated creator credits
+
 ## 48.3.0 (2026-12-24)
 
 - Correct a song's BPM and key by hand, or tap the tempo

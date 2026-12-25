@@ -1,4 +1,7 @@
 ﻿const { app, BrowserWindow, ipcMain, session, shell, utilityProcess } = require('electron');
+
+// ONNX Runtime reports usage to Microsoft unless this is set before it loads
+process.env.ORT_DISABLE_TELEMETRY = '1';
 const http = require('http');
 const path = require('path');
 
