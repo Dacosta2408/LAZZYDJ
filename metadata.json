@@ -1,6 +1,0 @@
-{
-  "name": "LAZZYDJ - Next-Gen DJ & Automix Workstation",
-  "description": "State-of-the-art dual-deck DJ application featuring real-time stem separation, BPM and harmonic key detection, phrase-matched automixing, low-latency audio engine, and hard drive playlist management.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
